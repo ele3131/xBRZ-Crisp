@@ -26,7 +26,7 @@
 //   point   (point.inc, point_checker46.inc)           : xBRZ 2x2 preprocessing, T-junction/dark-outline guards, Rules 31, 36, 46
 //   pass0   (pass0.inc)                                : xBRZ corner decisions, Rules 1-11, 13, 15, 16, 18, 30, 32, 33
 //   resolve (resolve.inc, resolve_steps14/junc20.inc)  : Rules 1 (weak), 2 (chain/meet), 9 (2nd), 14-15b, 17, 19-21, 23, 24, 28, 29, 37
-//   match   (match.inc, match_r26/r28/junc/strokes.inc): Rules 26, 28-28b, 38-41, 43-45, 48, 49 + orphan-2:1/swap/overlap/tunneling guards + BIT_ARC45/BIT_ARC21 curve tags
+//   match   (match.inc, match_r26/r28/junc/strokes.inc): Rules 26, 28-28b, 38-41, 42b, 43-45, 48, 49 + orphan-2:1/swap/overlap/tunneling guards + BIT_ARC45/BIT_ARC21 curve tags
 //   pass1   (pass1.inc)                                : Zero-neighbor-fetch output rasterization (45-deg, 2:1, 3:1, 4:1, small/thin, C1 arcs & flat->2:1->45-deg parabolas)
 //
 // Decision-Word Bit Layout (0..255 per corner channel: x=TL, y=TR, z=BR, w=BL):
@@ -376,7 +376,10 @@
 //     colliding 2:1 cuts are stripped to 45 degrees and a missing multi-tone 45-degree corner whose two
 //     outer neighbors are closer to each other than to E (pairSq < minSideSq) is completed when confirmed
 //     by an adjacent 45-degree line in E's color.
-// 42. (Removed in v4.3 — 42a pruned in v4.0, 42b pruned in v4.3.)
+// 42. Convex bevel completion (42b; 42a pruned in v4.0): where a 2-pixel run of a mid-tone pixel E sits beside
+//     a 2-pixel brighter wall S and shares a darker background U whose facing corner already cuts into E with a
+//     45-degree line (with the outer corners of U and S uncut), E's uncut corner is beveled at 45 degrees in
+//     U's color to complete the convex corner.
 // 43. A dome: where the resolve pass took back a corner of a 2-pixel run, and a cap color runs over the run
 //     and past both ends while the run ends on both sides in one other color, the corner is cut again (if the
 //     mirror corner of the run's other pixel is cut), so the cap ends round on both sides, like the top of

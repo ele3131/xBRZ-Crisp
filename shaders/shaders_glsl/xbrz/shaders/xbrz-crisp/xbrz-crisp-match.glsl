@@ -963,7 +963,7 @@ vec4 applyRule49(vec4 res, vec4 res0, vec4 pairSq, float minSideSq, float maxSid
   return res;
 }
 // ============================================================================================
-// Match pass — 4-color junction, ramp, and dot rules (Rules 38-40)
+// Match pass — 4-color junction, ramp, dot, and convex bevel rules (Rules 38-40, 42b)
 // ============================================================================================
 
 // ---- Rule 38: a pixel kept whole at a junction of four colors ----
@@ -1090,6 +1090,38 @@ vec4 dots40(vec4 res, float minSideSq, vec4 pairSq)
              && (nH.x > K.x || withinY255(nH, K, XBRZ_DOTK40))
              && dot40(vec2(0.0), nE, K))
       res = mix(res, vec4(3.0 + BIT_SEC * FLAG(w, BIT_SEC)), m);
+  }
+  return res;
+}
+
+// ---- Rule 42b: convex corner bevel painting a shared darker background beside an adjacent brighter wall ----
+vec4 applyRule42b(vec4 res, vec4 pairSq, vec4 minCornerSq)
+{
+  vec4 uSq42b = vec4(nD.x < nB.x ? sFSq : sHSq, nF.x < nB.x ? sDSq : sHSq,
+                     nF.x < nH.x ? sDSq : sBSq, nD.x < nH.x ? sFSq : sBSq);
+  vec4 cMinL = min(vec4(nD.x, nF.x, nF.x, nD.x), vec4(nB.x, nB.x, nH.x, nH.x));
+  vec4 cMaxL = max(vec4(nD.x, nF.x, nF.x, nD.x), vec4(nB.x, nB.x, nH.x, nH.x));
+  vec4 m42b = (1.0 - cut4(res))
+            * vec4(greaterThanEqual(minCornerSq, vec4(mincSq)))
+            * vec4(greaterThanEqual(pairSq, vec4(mincSq)))
+            * vec4(lessThan(uSq42b, vec4(SQ255(XBRZ_SAME_M))))
+            * vec4(lessThan(cMinL, vec4(nE.x - 0.05)))
+            * vec4(lessThan(vec4(nE.x), cMaxL - 0.05));
+  if (dot(m42b, vec4(1.0)) <= 0.5) return res;
+  for (int i = 0; i < 4; i++)
+  {
+    vec2 c = cornerOff(i);
+    vec4 m = vtxCorner(c);
+    if (dot(m42b, m) < 0.5) continue;
+    vec3 Nh = c.x > 0.0 ? nF : nD, Nv = c.y > 0.0 ? nH : nB;
+    bool alongX = Nh.x < Nv.x;
+    vec2 u = alongX ? vec2(c.x, 0.0) : vec2(0.0, c.y), s = c - u;
+    vec3 U = alongX ? Nh : Nv, S = alongX ? Nv : Nh;
+    if (!withinY255(nE, diagColor(u - s), XBRZ_SAME_M) || !withinY255(S, diagColor(c), XBRZ_SAME_M) || !withinY255(U, diagColor(s - u), XBRZ_SAME_M)) continue;
+    vec4 rU = cardInfo(u);
+    if (dot(cut4(rU) * isLine45(rU), vtxCorner(-c)) < 0.5) continue;
+    if (BLEND(dot(rU, vtxCorner(s - u))) > 0.5 || BLEND(dot(cardInfo(s), vtxCorner(u - s))) > 0.5) continue;
+    res = mix(res, vec4(wordLine45(vtxSec(c, u))), m);
   }
   return res;
 }
@@ -1864,9 +1896,10 @@ void main()
     }
   }
 
-  // ---- Phase 4: Late Geometric Completions (44, 49) ----
+  // ---- Phase 4: Late Geometric Completions (44, 49, 42b) ----
   if (nE.x <= 0.35 && maxSideSq >= SQ255(XBRZ_END44) && !loneE) res = strokeEnd44(res);
   res = applyRule49(res, res0, pairSq, minSideSq, maxSideSq);
+  if (!loneE && maxSideSq >= mincSq) res = applyRule42b(res, pairSq, minCornerSq);
 
   // ---- Phase 5: Precompute C1 curve tags ----
   res = tagCurvesPhase5(res, vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M)))));

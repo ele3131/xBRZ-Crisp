@@ -145,7 +145,7 @@ libretro's `xbrz-freescale-multipass` uses the same tolerance, steep, and domina
 </details>
 
 <details>
-<summary>How the 41 Crisp rules & C1 circular fillets work (4 core pillars)</summary>
+<summary>How the 42 Crisp rules & C1 circular fillets work (4 core pillars)</summary>
 
 <br>
 
@@ -163,7 +163,7 @@ See the [interactive comparison page](https://ele3131.github.io/xBRZ-Crisp/#how)
 
 <br>
 
-xBRZ Crisp started as a set of fixes to libretro's `xbrz-freescale-multipass` and has since been largely rewritten around **41 streamlined visual rules** (indexed across the 1–49 catalog) plus zero-fetch C¹ corner/transition curves. Blend color ties, exact corner ties, dual shallow/steep corners, and corner processing order follow Zenju's C++ xBRZ 1.9, while the output pass reads directly from the pass preceding xBRZ so it chains cleanly after color-correction shaders.
+xBRZ Crisp started as a set of fixes to libretro's `xbrz-freescale-multipass` and has since been largely rewritten around **42 streamlined visual rules** (indexed across the 1–49 catalog) plus zero-fetch C¹ corner/transition curves. Blend color ties, exact corner ties, dual shallow/steep corners, and corner processing order follow Zenju's C++ xBRZ 1.9, while the output pass reads directly from the pass preceding xBRZ so it chains cleanly after color-correction shaders.
 
 It runs in **five passes** — four at native 1× game resolution (`point` → `pass0` → `resolve` → `match`) and one lightweight output rasterization pass (`pass1`) that only draws the resolved corners, with dual-path GLES 3.0+ / Slang `texelFetch` & `uvec4` support and full GLSL ES 1.00 compatibility.
 

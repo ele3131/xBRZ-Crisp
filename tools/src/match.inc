@@ -473,9 +473,10 @@ void main()
     }
   }
 
-  // ---- Phase 4: Late Geometric Completions (44, 49) ----
+  // ---- Phase 4: Late Geometric Completions (44, 49, 42b) ----
   if (nE.x <= 0.35 && maxSideSq >= SQ255(XBRZ_END44) && !loneE) res = strokeEnd44(res);
   res = applyRule49(res, res0, pairSq, minSideSq, maxSideSq);
+  if (!loneE && maxSideSq >= mincSq) res = applyRule42b(res, pairSq, minCornerSq);
 
   // ---- Phase 5: Precompute C1 curve tags ----
   res = tagCurvesPhase5(res, vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M)))));
