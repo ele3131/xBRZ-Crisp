@@ -1472,7 +1472,13 @@ vec4 lineInOtherColor(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3
                     min(distSqY(E, st.w > 0.5 ? N_p2_p1 : N_m1_m2), distSqY(E, st.w > 0.5 ? N_m2_m1 : N_p1_p2)));
   vec4 pOnSq = vec4(distSqY(pX, st.x > 0.5 ? N_p0_m2 : N_m2_p0), distSqY(pY, st.y > 0.5 ? N_p2_p0 : N_p0_m2),
                     distSqY(pZ, st.z > 0.5 ? N_p0_p2 : N_p2_p0), distSqY(pW, st.w > 0.5 ? N_m2_p0 : N_p0_p2));
-  vec4 stripes = vec4(lessThan(eOnSq, vec4(tolSq))) * vec4(lessThan(pOnSq, vec4(tolSq))) * (straight ? 0.0 : 1.0);
+  vec4 dDiagShSq = vec4(distSqY(A, D), distSqY(C, B), distSqY(I, F), distSqY(G, H));
+  vec4 dDiagStSq = vec4(distSqY(A, B), distSqY(C, F), distSqY(I, H), distSqY(G, D));
+  vec4 notWrap = vec4(greaterThanEqual(sh * dDiagShSq + st * dDiagStSq, vec4(tolSq)));
+  vec4 pWallSq = vec4(distSqY(pX, st.x > 0.5 ? N_m2_p0 : N_p0_m2), distSqY(pY, st.y > 0.5 ? N_p0_m2 : N_p2_p0),
+                      distSqY(pZ, st.z > 0.5 ? N_p2_p0 : N_p0_p2), distSqY(pW, st.w > 0.5 ? N_p0_p2 : N_m2_p0));
+  vec4 stripes = vec4(lessThan(eOnSq, vec4(tolSq))) * vec4(lessThan(pOnSq, vec4(tolSq)))
+               * max(notWrap, vec4(greaterThanEqual(pWallSq, vec4(tolSq)))) * (straight ? 0.0 : 1.0);
   tint *= max(vec4(lessThan(r, vec4(128.0))), stripes);
   vec4 tint0 = tint;
   vec4 lumC1 = vec4(D.x, B.x, F.x, H.x);
@@ -1483,9 +1489,6 @@ vec4 lineInOtherColor(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3
   {
     vec4 lumOther = mix(lumC2, lumC1, st);
     vec4 r18 = vec4(lessThan(lumLine, vec4(XBRZ_TINT_DARK)));
-    vec4 dDiagShSq = vec4(distSqY(A, D), distSqY(C, B), distSqY(I, F), distSqY(G, H));
-    vec4 dDiagStSq = vec4(distSqY(A, B), distSqY(C, F), distSqY(I, H), distSqY(G, D));
-    vec4 notWrap = vec4(greaterThanEqual(sh * dDiagShSq + st * dDiagStSq, vec4(tolSq)));
     vec4 contour = notWrap * vec4(lessThan(lumLine, vec4(XBRZ_TINT_CONTOUR)))
                  * vec4(lessThan(lumLine + XBRZ_TINT_GAP, min(vec4(E.x), lumOther)));
     dark *= max(r18, contour) * vec4(greaterThanEqual(lumOther, vec4(XBRZ_TINT_DARK)));
