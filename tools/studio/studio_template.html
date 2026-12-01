@@ -26,6 +26,7 @@
     --c-xbrz: #58a6ff;
     --c-old: #ff8672;
     --c-new: #3fd278;
+    --c-next: #38e8ff;
     --c-diff: #ff5ca8;
     --c-pin: #ff3b5c;
 
@@ -553,6 +554,7 @@
   .layer-btn[data-layer="xbrz"].active { background: rgba(88, 166, 255, 0.22); box-shadow: inset 0 0 0 1px var(--c-xbrz); }
   .layer-btn[data-layer="old"].active  { background: rgba(255, 134, 114, 0.22); box-shadow: inset 0 0 0 1px var(--c-old); }
   .layer-btn[data-layer="new"].active  { background: rgba(63, 210, 120, 0.22); box-shadow: inset 0 0 0 1px var(--c-new); }
+  .layer-btn[data-layer="next"].active { background: rgba(56, 232, 255, 0.22); box-shadow: inset 0 0 0 1px var(--c-next); }
   .layer-btn[data-layer="diff"].active { background: rgba(255, 92, 168, 0.22); box-shadow: inset 0 0 0 1px var(--c-diff); }
 
   .dot {
@@ -1041,6 +1043,7 @@
             <button type="button" class="layer-btn" data-layer="xbrz" title="xBRZ 1.9 Original (Tecla 2)"><span class="dot" style="background:var(--c-xbrz)"></span>xBRZ 1.9<span class="kbd">2</span></button>
             <button type="button" class="layer-btn" data-layer="old" title="Crisp Antes (Tecla 3)"><span class="dot" style="background:var(--c-old)"></span>Antes<span class="kbd">3</span></button>
             <button type="button" class="layer-btn active" data-layer="new" title="Crisp Novo Depois (Tecla 4)"><span class="dot" style="background:var(--c-new)"></span>Novo<span class="kbd">4</span></button>
+            <button type="button" class="layer-btn" data-layer="next" hidden title="Próxima versão (Tecla 5)"><span class="dot" style="background:var(--c-next)"></span>Próx<span class="kbd">5</span></button>
             <button type="button" class="layer-btn" data-layer="diff" title="Mapa de diferenças (Tecla 5)"><span class="dot" style="background:var(--c-diff)"></span>Diff<span class="kbd">5</span></button>
           </div>
         </div>
@@ -1049,7 +1052,9 @@
 
         <div class="dock-group" id="pair-presets" role="group" aria-label="Pares rápidos A/B">
           <button type="button" class="pair-chip active" data-a="old" data-b="new" title="Alternar entre Antes e Novo ao clicar na imagem">Antes ↔ Novo</button>
+          <button type="button" class="pair-chip" data-a="new" data-b="next" hidden title="Alternar entre Novo e Próxima versão ao clicar na imagem">Novo ↔ Próx</button>
           <button type="button" class="pair-chip" data-a="xbrz" data-b="new" title="Alternar entre xBRZ 1.9 e Novo ao clicar na imagem">xBRZ ↔ Novo</button>
+          <button type="button" class="pair-chip" data-a="xbrz" data-b="next" hidden title="Alternar entre xBRZ 1.9 e Próxima versão ao clicar na imagem">xBRZ ↔ Próx</button>
           <button type="button" class="pair-chip" data-a="orig" data-b="new" title="Alternar entre Original 1× e Novo ao clicar na imagem">Orig ↔ Novo</button>
         </div>
 
@@ -1159,6 +1164,7 @@ window.__STUDIO_DATA_OK = true;
   const DRAG_THRESHOLD = 6;
   const META = (typeof STUDIO_META === "object" && STUDIO_META) ? STUDIO_META : {};
 
+  const HAS_NEXT = !!(META.nextShort || META.nextLabel);
   const LAYERS = {
     orig: { label: "Original 1×", short: "Orig 1×", color: "#b88cff" },
     xbrz: { label: META.xbrzLabel || "xBRZ 1.9", short: META.xbrzShort || "xBRZ 1.9", color: "#58a6ff" },
@@ -1166,6 +1172,9 @@ window.__STUDIO_DATA_OK = true;
     new:  { label: META.newLabel  || "Crisp Novo (Depois)", short: META.newShort || "Novo", color: "#3fd278" },
     diff: { label: "Mapa Diff",   short: "Diff",    color: "#ff5ca8" }
   };
+  if (HAS_NEXT) {
+    LAYERS.next = { label: META.nextLabel || "Crisp (Próx)", short: META.nextShort || "Próx", color: "#38e8ff" };
+  }
 
   if (META.title) {
     document.title = META.title;
@@ -1174,15 +1183,21 @@ window.__STUDIO_DATA_OK = true;
   }
   function updateLayerBtn(key, kbd) {
     var btn = document.querySelector('.layer-btn[data-layer="' + key + '"]');
-    if (!btn) return;
+    if (!btn || !LAYERS[key]) return;
+    btn.hidden = false;
     btn.title = LAYERS[key].label + " (Tecla " + kbd + ")";
     btn.innerHTML = '<span class="dot" style="background:var(--c-' + key + ')"></span>' + LAYERS[key].short + '<span class="kbd">' + kbd + '</span>';
   }
   if (META.oldShort || META.oldLabel) updateLayerBtn("old", "3");
   if (META.newShort || META.newLabel) updateLayerBtn("new", "4");
   if (META.xbrzShort || META.xbrzLabel) updateLayerBtn("xbrz", "2");
+  if (HAS_NEXT) {
+    updateLayerBtn("next", "5");
+    updateLayerBtn("diff", "6");
+  }
   document.querySelectorAll(".pair-chip").forEach(function (chip) {
     var a = chip.getAttribute("data-a"), b = chip.getAttribute("data-b");
+    if ((a === "next" || b === "next") && HAS_NEXT) chip.hidden = false;
     if (LAYERS[a] && LAYERS[b]) {
       chip.textContent = LAYERS[a].short + " ↔ " + LAYERS[b].short;
       chip.title = "Alternar entre " + LAYERS[a].label + " e " + LAYERS[b].label + " ao clicar na imagem";
@@ -1212,6 +1227,7 @@ window.__STUDIO_DATA_OK = true;
       w6: w1 * 6,
       h6: h1 * 6,
       dpx: Number.isFinite(raw.dpx) ? raw.dpx : 0,
+      dpxPairs: (raw.dpxPairs && typeof raw.dpxPairs === "object") ? raw.dpxPairs : null,
       autoSpots: Array.isArray(raw.autoSpots) ? raw.autoSpots : [],
       orig: raw.orig || "",
       xbrz: raw.xbrz || "",
@@ -1219,6 +1235,8 @@ window.__STUDIO_DATA_OK = true;
       old: raw.old || "",
       oldPatch: raw.oldPatch || "",
       new: raw.new || "",
+      next: raw.next || "",
+      nextPatch: raw.nextPatch || "",
       diff: raw.diff || ""
     };
   });
@@ -1387,47 +1405,59 @@ window.__STUDIO_DATA_OK = true;
   }
 
   function ensureDiffCanvas(entry, item) {
-    if (!entry || entry.diff || !item) return;
-    if (!isImgReady(entry.new)) return;
-    if (item.oldPatch && !isImgReady(entry.old)) return;
-    if (item.old && !isImgReady(entry.old)) return;
+    if (!entry || !item) return;
+    if (item.diff && entry.diff) return;
+    const kA = (state.pairA && state.pairA !== "orig" && LAYERS[state.pairA]) ? state.pairA : "old";
+    const kB = (state.pairB && state.pairB !== "orig" && LAYERS[state.pairB]) ? state.pairB : "new";
+    const dKey = kA + "_" + kB;
+    if (!entry._diffs) entry._diffs = {};
+    if (entry._diffs[dKey]) {
+      entry.diff = entry._diffs[dKey];
+      return;
+    }
+    const imgA = entry[kA] || entry.new;
+    const imgB = entry[kB] || entry.new;
+    if (!isImgReady(imgA) || !isImgReady(imgB)) return;
+    if ((item[kA + "Patch"] || item[kA]) && !isImgReady(entry[kA])) return;
+    if ((item[kB + "Patch"] || item[kB]) && !isImgReady(entry[kB])) return;
     const w = item.w6;
     const h = item.h6;
-    const cNew = document.createElement("canvas");
-    cNew.width = w;
-    cNew.height = h;
-    const nctx = cNew.getContext("2d", { willReadFrequently: true });
-    nctx.imageSmoothingEnabled = false;
-    nctx.drawImage(entry.new, 0, 0, w, h);
-    const nData = nctx.getImageData(0, 0, w, h);
-    const nd = nData.data;
+    const cB = document.createElement("canvas");
+    cB.width = w;
+    cB.height = h;
+    const bctx = cB.getContext("2d", { willReadFrequently: true });
+    bctx.imageSmoothingEnabled = false;
+    bctx.drawImage(imgB, 0, 0, w, h);
+    const bData = bctx.getImageData(0, 0, w, h);
+    const bd = bData.data;
 
-    let od = null;
-    if (entry.old && entry.old !== entry.new && isImgReady(entry.old)) {
-      const cOld = document.createElement("canvas");
-      cOld.width = w;
-      cOld.height = h;
-      const octx = cOld.getContext("2d", { willReadFrequently: true });
-      octx.imageSmoothingEnabled = false;
-      octx.drawImage(entry.old, 0, 0, w, h);
-      od = octx.getImageData(0, 0, w, h).data;
+    let ad = null;
+    if (imgA !== imgB) {
+      const cA = document.createElement("canvas");
+      cA.width = w;
+      cA.height = h;
+      const actx = cA.getContext("2d", { willReadFrequently: true });
+      actx.imageSmoothingEnabled = false;
+      actx.drawImage(imgA, 0, 0, w, h);
+      ad = actx.getImageData(0, 0, w, h).data;
     }
 
-    for (let i = 0; i < nd.length; i += 4) {
-      if (od && (od[i] !== nd[i] || od[i + 1] !== nd[i + 1] || od[i + 2] !== nd[i + 2])) {
-        nd[i] = 255;
-        nd[i + 1] = 55;
-        nd[i + 2] = 130;
-        nd[i + 3] = 255;
+    for (let i = 0; i < bd.length; i += 4) {
+      if (ad && (ad[i] !== bd[i] || ad[i + 1] !== bd[i + 1] || ad[i + 2] !== bd[i + 2])) {
+        bd[i] = 255;
+        bd[i + 1] = 55;
+        bd[i + 2] = 130;
+        bd[i + 3] = 255;
       } else {
-        nd[i] = Math.floor(nd[i] * 0.45);
-        nd[i + 1] = Math.floor(nd[i + 1] * 0.45);
-        nd[i + 2] = Math.floor(nd[i + 2] * 0.45);
-        nd[i + 3] = 255;
+        bd[i] = Math.floor(bd[i] * 0.45);
+        bd[i + 1] = Math.floor(bd[i + 1] * 0.45);
+        bd[i + 2] = Math.floor(bd[i + 2] * 0.45);
+        bd[i + 3] = 255;
       }
     }
-    nctx.putImageData(nData, 0, 0);
-    entry.diff = cNew;
+    bctx.putImageData(bData, 0, 0);
+    entry._diffs[dKey] = cB;
+    entry.diff = cB;
   }
 
   function ensureItemImages(item) {
@@ -1458,12 +1488,13 @@ window.__STUDIO_DATA_OK = true;
     function onLoadKey() {
       compositePatch("old", "oldPatch", "_oldPatch");
       compositePatch("xbrz", "xbrzPatch", "_xbrzPatch");
+      if (HAS_NEXT) compositePatch("next", "nextPatch", "_nextPatch");
       if (currentItem() && currentItem().id === item.id) {
         drawStage();
       }
     }
 
-    ["orig", "xbrz", "old", "new", "diff"].forEach(function (k) {
+    ["orig", "xbrz", "old", "new", "next", "diff"].forEach(function (k) {
       const uri = item[k];
       if (!uri) return;
       const im = new Image();
@@ -1473,7 +1504,7 @@ window.__STUDIO_DATA_OK = true;
       im.src = uri;
     });
 
-    [["old", "oldPatch", "_oldPatch"], ["xbrz", "xbrzPatch", "_xbrzPatch"]].forEach(function (spec) {
+    [["old", "oldPatch", "_oldPatch"], ["xbrz", "xbrzPatch", "_xbrzPatch"], ["next", "nextPatch", "_nextPatch"]].forEach(function (spec) {
       if (!item[spec[0]] && item[spec[1]]) {
         const pm = new Image();
         pm.decoding = "sync";
@@ -1919,6 +1950,17 @@ window.__STUDIO_DATA_OK = true;
     });
   }
 
+  function itemDpx(it) {
+    if (!it) return 0;
+    if (it.dpxPairs) {
+      const k1 = state.pairA + "_" + state.pairB;
+      const k2 = state.pairB + "_" + state.pairA;
+      if (Number.isFinite(it.dpxPairs[k1])) return it.dpxPairs[k1];
+      if (Number.isFinite(it.dpxPairs[k2])) return it.dpxPairs[k2];
+    }
+    return it.dpx;
+  }
+
   function renderSceneStrip() {
     const list = visibleItems();
     sceneStripEl.innerHTML = "";
@@ -1941,9 +1983,10 @@ window.__STUDIO_DATA_OK = true;
         btn.appendChild(b);
       }
 
+      const dpxVal = itemDpx(it);
       const d = document.createElement("span");
-      d.className = "chip-dpx" + (it.dpx === 0 ? " zero" : "");
-      d.textContent = it.dpx > 0 ? (it.dpx + " px") : "0 px";
+      d.className = "chip-dpx" + (dpxVal === 0 ? " zero" : "");
+      d.textContent = dpxVal > 0 ? (dpxVal + " px") : "0 px";
       btn.appendChild(d);
 
       const pinCnt = pinsForItem(it).length;
@@ -1985,7 +2028,8 @@ window.__STUDIO_DATA_OK = true;
     }
 
     const originTxt = (item.ox || item.oy) ? (" · origem (" + item.ox + "," + item.oy + ")") : "";
-    sceneMetaEl.textContent = item.w1 + "×" + item.h1 + " (6×: " + item.w6 + "×" + item.h6 + ")" + originTxt + " · diff " + item.dpx + " px";
+    const pairLbl = (LAYERS[state.pairA] && LAYERS[state.pairB]) ? (" (" + LAYERS[state.pairA].short + "↔" + LAYERS[state.pairB].short + ")") : "";
+    sceneMetaEl.textContent = item.w1 + "×" + item.h1 + " (6×: " + item.w6 + "×" + item.h6 + ")" + originTxt + " · diff" + pairLbl + " " + itemDpx(item) + " px";
 
     autoSpotsEl.innerHTML = "";
     if (item.autoSpots && item.autoSpots.length > 0) {
@@ -2028,8 +2072,12 @@ window.__STUDIO_DATA_OK = true;
     const samePair = state.pairA === a && state.pairB === b;
     state.pairA = a;
     state.pairB = b;
+    renderSceneStrip();
+    renderSubbar();
     if (samePair) {
       flipPair();
+    } else if (state.activeLayer === "diff") {
+      setLayer("diff", true);
     } else {
       // Give immediate visual feedback when changing pair
       const target = (state.activeLayer === b) ? a : b;
@@ -2862,7 +2910,8 @@ window.__STUDIO_DATA_OK = true;
     if (e.key === "2") { setLayer("xbrz", true); return; }
     if (e.key === "3") { setLayer("old", true); return; }
     if (e.key === "4") { setLayer("new", true); return; }
-    if (e.key === "5") { setLayer("diff", true); return; }
+    if (e.key === "5") { setLayer(HAS_NEXT ? "next" : "diff", true); return; }
+    if (e.key === "6" && HAS_NEXT) { setLayer("diff", true); return; }
     if (e.key === "p" || e.key === "P") { setPinMode(!state.pinMode); return; }
     if (e.key === "g" || e.key === "G") { setGrid(!state.showGrid); return; }
     if (e.key === "+" || e.key === "=") { zoomStep(1.35); return; }
