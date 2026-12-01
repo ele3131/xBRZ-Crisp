@@ -73,13 +73,13 @@ vec4 cardInfo(vec2 n)
 }
 vec4 diagInfo(vec2 c)
 {
-  ensureDiagInfo();
-  return c.y < 0.0 ? (c.x < 0.0 ? gIA : gIC) : (c.x < 0.0 ? gIG : gII);
+  if (gHaveDiagI) return c.y < 0.0 ? (c.x < 0.0 ? gIA : gIC) : (c.x < 0.0 ? gIG : gII);
+  return INFO_AT(c.x, c.y);
 }
 vec3 diagColor(vec2 c)
 {
-  ensureDiagColor();
-  return c.y < 0.0 ? (c.x < 0.0 ? gCA : gCC) : (c.x < 0.0 ? gCG : gCI);
+  if (gHaveDiagC) return c.y < 0.0 ? (c.x < 0.0 ? gCA : gCC) : (c.x < 0.0 ? gCG : gCI);
+  return toYCbCr(P(c.x, c.y));
 }
 
 #define infoAt(o) INFO_AT((o).x, (o).y)
@@ -133,16 +133,128 @@ bool pickCornerSec(vec2 c)
 @include "match_r26.inc"
 @include "match_r28.inc"
 
+vec4 isShLine(vec4 w)
+{
+#if __VERSION__ >= 300
+  uvec4 u = uvec4(w);
+  return vec4(notEqual(u & 3u, uvec4(0u))) * vec4(equal(u & 84u, uvec4(20u)));
+#else
+  return cut4(w) * FLAG(w, BIT_LINE) * FLAG(w, BIT_SHALLOW) * (1.0 - FLAG(w, BIT_STEEP));
+#endif
+}
+vec4 isStLine(vec4 w)
+{
+#if __VERSION__ >= 300
+  uvec4 u = uvec4(w);
+  return vec4(notEqual(u & 3u, uvec4(0u))) * vec4(equal(u & 84u, uvec4(68u)));
+#else
+  return cut4(w) * FLAG(w, BIT_LINE) * FLAG(w, BIT_STEEP) * (1.0 - FLAG(w, BIT_SHALLOW));
+#endif
+}
+
+// ---- Collinear 2:1 diagonal continuity: restore 2:1 SH/ST on a 2-color 45-deg cut sandwiched between
+// two active collinear 2:1 partners that passes xBRZ's 2.2 steepness ratio (4.84 * d_along^2 <= d_across^2). ----
+vec4 promote21Cont(vec4 res, vec4 pairSq)
+{
+  vec4 c45 = cut4(res) * isLine45(res) * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))));
+  if (dot(c45, vec4(1.0)) < 0.5) return res;
+  ensureCardInfo();
+  vec4 pSh1 = vec4(gID.z, gIB.w, gIF.x, gIH.y);
+  vec4 pSt1 = vec4(gIB.z, gIF.w, gIH.x, gID.y);
+  vec4 isSh1 = isShLine(pSh1);
+  vec4 isSt1 = isStLine(pSt1);
+  vec4 cardSh = c45 * isSh1 * (1.0 - isSt1);
+  vec4 cardSt = c45 * isSt1 * (1.0 - isSh1);
+  vec4 cardHit = max(cardSh, cardSt);
+  if (dot(cardHit, vec4(1.0)) < 0.5) return res;
+  vec4 iA = vec4(0.0), iC = vec4(0.0), iG = vec4(0.0), iI = vec4(0.0);
+  if (cardHit.x + cardHit.z > 0.5) { iC = diagInfo(vec2( 1.0, -1.0)); iG = diagInfo(vec2(-1.0, 1.0)); }
+  if (cardHit.y + cardHit.w > 0.5) { iA = diagInfo(vec2(-1.0, -1.0)); iI = diagInfo(vec2( 1.0, 1.0)); }
+  vec4 isSh2 = isShLine(vec4(iC.z, iI.w, iG.x, iA.y));
+  vec4 isSt2 = isStLine(vec4(iG.z, iA.w, iC.x, iI.y));
+  vec4 okSh = cardSh * isSh2 * (1.0 - isSt2);
+  vec4 okSt = cardSt * isSt2 * (1.0 - isSh2);
+  vec4 cand = max(okSh, okSt);
+  if (dot(cand, vec4(1.0)) < 0.5) return res;
+  vec3 cA = nE, cC = nE, cG = nE, cI = nE;
+  if (cand.x + cand.z > 0.5) { cC = diagColor(vec2( 1.0, -1.0)); cG = diagColor(vec2(-1.0, 1.0)); }
+  if (cand.y + cand.w > 0.5) { cA = diagColor(vec2(-1.0, -1.0)); cI = diagColor(vec2( 1.0, 1.0)); }
+  vec4 dShSq = vec4(distSqY(nD, cC), distSqY(nB, cI), distSqY(nF, cG), distSqY(nH, cA));
+  vec4 dStSq = vec4(distSqY(nB, cG), distSqY(nF, cA), distSqY(nH, cC), distSqY(nD, cI));
+  vec4 needSh = vec4(float(nE != cC && nF != cC), float(nE != cI && nH != cI),
+                     float(nE != cG && nD != cG), float(nE != cA && nB != cA));
+  vec4 needSt = vec4(float(nE != cG && nH != cG), float(nE != cA && nD != cA),
+                     float(nE != cC && nB != cC), float(nE != cI && nF != cI));
+  vec4 promSh = okSh * needSh * vec4(lessThanEqual(4.84 * dShSq, dStSq));
+  vec4 promSt = okSt * needSt * vec4(lessThanEqual(4.84 * dStSq, dShSq));
+  return res + BIT_SHALLOW * promSh * (1.0 - promSt) + BIT_STEEP * promSt * (1.0 - promSh);
+}
+
+// ---- Phase 5: Precompute C1 curve tags (BIT_ARC45 & BIT_ARC21) once at 1x for zero-fetch pass1 ----
+vec4 tagCurvesPhase5(vec4 res, vec4 samePair)
+{
+  vec4 c45 = cut4(res) * isLine45(res);
+  if (dot(c45, vec4(1.0)) > 0.5)
+  {
+    ensureCardInfo();
+    vec4 wX  = vec4(gID.z, gIB.w, gIF.x, gIH.y);
+    vec4 wY  = vec4(gIB.z, gIF.w, gIH.x, gID.y);
+    vec4 shX = isShLine(wX);
+    vec4 stY = isStLine(wY);
+    vec4 lX  = cut4(wX) * isLine45(wX);
+    vec4 lY  = cut4(wY) * isLine45(wY);
+    // wXr === wY.wxyz and wYr === wX.yzwx: zero redundant flag decoding!
+    vec4 cont = lY + stY + lX.yzwx + shX.yzwx + lX + shX + lY.wxyz + stY.wxyz;
+    res += BIT_ARC45 * c45 * vec4(lessThan(cont, vec4(0.5)));
+  }
+  vec4 is21Base = cut4(res) * FLAG(res, BIT_LINE) * (1.0 - FLAG(res, BIT_LONG3)) * (1.0 - FLAG(res, BIT_LONG4));
+  vec4 c21Sh = is21Base * FLAG(res, BIT_SHALLOW) * (1.0 - FLAG(res, BIT_STEEP));
+  vec4 c21St = is21Base * FLAG(res, BIT_STEEP)   * (1.0 - FLAG(res, BIT_SHALLOW));
+  if (dot(c21Sh + c21St, vec4(1.0)) > 0.5)
+  {
+    ensureCardInfo();
+    vec4 wX  = vec4(gID.z, gIB.w, gIF.x, gIH.y);
+    vec4 wY  = vec4(gIB.z, gIF.w, gIH.x, gID.y);
+    vec4 wXr = wY.wxyz;
+    vec4 wYr = wX.yzwx;
+    // Shallow 2:1: P1 meets 45-deg (wX) with no reversing cut (wXr); P0 meets flat horizontal wall.
+    vec4 shPre = c21Sh * cut4(wX) * isLine45(wX) * (1.0 - cut4(wXr) * FLAG(wXr, BIT_LINE)) * (1.0 - cut4(res.yzwx));
+    // Steep 2:1: exact transpose
+    vec4 stPre = c21St * cut4(wY) * isLine45(wY) * (1.0 - cut4(wYr) * FLAG(wYr, BIT_LINE)) * (1.0 - cut4(res.wxyz));
+    if (dot(shPre + stPre, vec4(1.0)) > 0.5)
+    {
+      ensureDiagInfo();
+      vec4 wDiagSh = vec4(gIC.z, gII.w, gIG.x, gIA.y);
+      vec4 shOk = shPre * (1.0 - isShLine(wDiagSh));
+      vec4 wDiagSt = vec4(gIG.z, gIA.w, gIC.x, gII.y);
+      vec4 stOk = stPre * (1.0 - isStLine(wDiagSt));
+      // Suppress BIT_ARC21 on asymmetric 2-color 1px parallel 2:1 bands (where opposite corner on same pixel stays straight)
+      vec4 symBand = samePair * samePair.zwxy;
+      shOk *= 1.0 - symBand * c21Sh.zwxy * (1.0 - shOk.zwxy);
+      stOk *= 1.0 - symBand * c21St.zwxy * (1.0 - stOk.zwxy);
+      res += BIT_ARC21 * (shOk + stOk);
+    }
+  }
+  return res;
+}
+
 void main()
 {
 @MATCH_COORDS@
   vec4 rawRes = INFO_CENTER;
+  bool resZero = dot(rawRes, vec4(1.0)) < 0.5 / 255.0;
   if (XBRZ_MINC <= 0.0)
   {
-    FRAG_OUT = rawRes;
+    if (resZero || XBRZ_DIAG <= 0.0)
+    {
+      FRAG_OUT = rawRes;
+      return;
+    }
+    vec4 res = floor(rawRes * 255.0 + 0.5);
+    gHaveCardI = false; gHaveDiagI = false; gHaveDiagC = false;
+    FRAG_OUT = tagCurvesPhase5(res, vec4(0.0)) / 255.0;
     return;
   }
-  bool resZero = dot(rawRes, vec4(1.0)) < 0.5 / 255.0;
   vec3 pD = P(-1.0, 0.0), pE = P(0.0, 0.0), pF = P(1.0, 0.0);
   if (resZero && pD == pE && pF == pE)
   {
@@ -191,13 +303,13 @@ void main()
 
   bool loneE = minSideSq >= SQ255(XBRZ_SAME_M);
 
-  // ---- Phase 1: Rescues & Upgrades (26Lost+43+cont45 -> 26f) ----
+  // ---- Phase 1: Rescues (26Lost+43+cont45) ----
   res = applyRule26Lost(res, w0, aW0, pairSq, minCornerSq, maxCornerSq);
-  res = applyRule26f(res, pairSq, minCornerSq);
 
-  // ---- Phase 2: Prunes & Color Flips (26b, 28Match, 26e, 26c, 38, 39, 40, 45, 48c) ----
+  // ---- Phase 2: Upgrades, Prunes & Color Flips (26f, 26b, 28Match, 26e, 26c, 38, 39, 40, 45, 48c, ghost37) ----
   if (dot(cut4(res), vec4(1.0)) > 0.0)
   {
+    res = applyRule26f(res, pairSq, minCornerSq);
     res = applyRule26b(res, pairSq, minCornerSq, maxCornerSq, minSideSq);
     res = applyRule28Match(res, pairSq);
     res = applyRule26e(res, pairSq, minCornerSq);
@@ -219,12 +331,66 @@ void main()
     {
       if (maxSideSq >= SQ255(80.0) && !loneE) res = applyRule45(res, pairSq, minCornerSq, maxCornerSq);
       res = applyRule48c(res, pairSq);
+      // Ghost Rule-37 flip guard: if resolve flipped BIT_SEC from w0 on a 3-color 45-deg line
+      // on a flat background corner (both opposite cardinals match E) solely due to a facing pass-0 cut
+      // that resolve itself killed (post-resolve == 0) with no line on the other side, drop it.
+      vec4 sOppCard = vec4(float(sFSq < SQ255(XBRZ_SAME_M) && sHSq < SQ255(XBRZ_SAME_M)),
+                           float(sDSq < SQ255(XBRZ_SAME_M) && sHSq < SQ255(XBRZ_SAME_M)),
+                           float(sDSq < SQ255(XBRZ_SAME_M) && sBSq < SQ255(XBRZ_SAME_M)),
+                           float(sFSq < SQ255(XBRZ_SAME_M) && sBSq < SQ255(XBRZ_SAME_M)));
+      vec4 flip37 = cut4(res) * isLine45(res) * vec4(notEqual(FLAG(res, BIT_SEC), FLAG(w0, BIT_SEC)))
+                  * vec4(greaterThanEqual(pairSq, vec4(SQ255(24.0)))) * sOppCard;
+      if (dot(flip37, vec4(1.0)) > 0.5)
+      {
+        ensureCardInfo();
+        vec4 fSec = FLAG(res, BIT_SEC);
+        vec4 fPart = mix(vec4(gIB.z, gIF.w, gIH.x, gID.y), vec4(gID.z, gIB.w, gIF.x, gIH.y), fSec);
+        vec4 fOther = mix(vec4(gID.z, gIB.w, gIF.x, gIH.y), vec4(gIB.z, gIF.w, gIH.x, gID.y), fSec);
+        res *= 1.0 - flip37 * (1.0 - cut4(fPart)) * (1.0 - drawsLine4(fOther));
+      }
     }
   }
 
-  // ---- Phase 3: Unified 2:1 Downgrades & Lone-Pixel Apex (41, 26d+48a+48b, 41b/c) ----
+  // ---- Phase 3: Orphan Corner Promotion, Collinear 2:1 Continuity, Unified 2:1 Downgrades & Lone-Pixel Apex (41, 26d+48a+48b, 41b/c) ----
   if (dot(cut4(res), vec4(1.0)) > 0.0)
   {
+    vec4 lostAdj = (cut4(w0) * (1.0 - cut4(res))).wxyz + (cut4(w0) * (1.0 - cut4(res))).yzwx;
+    vec4 curAdj  = cut4(res).wxyz + cut4(res).yzwx;
+    vec4 orphP = vec4(equal(BLEND(res), vec4(1.0))) * (1.0 - FLAG(res, BIT_LINE)) * (1.0 - FLAG(w0, BIT_LINE))
+               * vec4(greaterThan(lostAdj, vec4(0.5))) * vec4(lessThan(curAdj, vec4(0.5)))
+               * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))))
+               * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(64.0))))
+               * float(nE.x <= 0.65)
+               * max(vec4(float(!loneE || nE.x < 0.15)), cut4(res).zwxy);
+    if (dot(orphP, vec4(1.0)) > 0.5)
+    {
+      ensureCardInfo();
+      ensureDiagInfo();
+      vec4 wDo = vec4(gIA.z, gIC.w, gII.x, gIG.y);
+      vec4 hasSh21 = max(isShLine(vec4(gID.z, gIB.w, gIF.x, gIH.y)),
+                         max(isShLine(wDo), isShLine(vec4(gIB.x, gIF.y, gIH.z, gID.w))));
+      vec4 hasSt21 = max(isStLine(vec4(gIB.z, gIF.w, gIH.x, gID.y)),
+                         max(isStLine(wDo), isStLine(vec4(gID.x, gIB.y, gIF.z, gIH.w))));
+      vec4 orph21 = orphP * max(hasSh21, hasSt21);
+      if (dot(orph21, vec4(1.0)) > 0.5)
+      {
+        vec3 cA = nE, cC = nE, cG = nE, cI = nE;
+        if (orph21.x + orph21.z > 0.5) { cC = diagColor(vec2( 1.0, -1.0)); cG = diagColor(vec2(-1.0,  1.0)); }
+        if (orph21.y + orph21.w > 0.5) { cA = diagColor(vec2(-1.0, -1.0)); cI = diagColor(vec2( 1.0,  1.0)); }
+        vec4 dShSq = vec4(distSqY(nD, cC), distSqY(nB, cI), distSqY(nF, cG), distSqY(nH, cA));
+        vec4 dStSq = vec4(distSqY(nB, cG), distSqY(nF, cA), distSqY(nH, cC), distSqY(nD, cI));
+        vec4 okSh = orphP * hasSh21 * vec4(float(nE != cC && nF != cC), float(nE != cI && nH != cI),
+                                           float(nE != cG && nD != cG), float(nE != cA && nB != cA))
+                  * vec4(lessThanEqual(10.24 * dShSq, dStSq));
+        vec4 okSt = orphP * hasSt21 * vec4(float(nE != cG && nH != cG), float(nE != cA && nD != cA),
+                                           float(nE != cC && nB != cC), float(nE != cI && nF != cI))
+                  * vec4(lessThanEqual(10.24 * dStSq, dShSq));
+        vec4 pSh = okSh * (1.0 - okSt), pSt = okSt * (1.0 - okSh);
+        if (loneE && nE.x >= 0.15) { pSh *= pSh.zwxy; pSt *= pSt.zwxy; }
+        res += BIT_LINE * (pSh + pSt) + BIT_SHALLOW * pSh + BIT_STEEP * pSt;
+      }
+    }
+    res = promote21Cont(res, pairSq);
     if (loneE || dot(cut4(res) * FLAG(res, BIT_LINE) * abs(FLAG(res, BIT_SHALLOW) - FLAG(res, BIT_STEEP))
         * vec4(equal(FLAG(res, BIT_LONG3) + FLAG(res, BIT_LONG4), vec4(0.0)))
         * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))))
@@ -232,56 +398,87 @@ void main()
       res = diagStroke41(res, loneE, pairSq);
     res = downgrade21Collision(res, pairSq, minCornerSq, minSideSq, maxSideSq, loneE);
     if (loneE) res = apex41(res, pairSq, minCornerSq);
+    vec4 isThinM = vec4(equal(BLEND(res), vec4(2.0)));
+    if (dot(isThinM, vec4(1.0)) > 0.5)
+    {
+      ensureCardInfo();
+      vec4 thinSt = FLAG(res, BIT_STEEP);
+      vec4 wMain = mix(vec4(gID.x, gIB.y, gIF.z, gIH.w), vec4(gIB.x, gIF.y, gIH.z, gID.w), thinSt);
+      vec4 mainMatch = vec4(equal(BLEND(wMain), vec4(1.0))) * FLAG(wMain, BIT_LINE)
+                     * vec4(equal(FLAG(wMain, BIT_STEEP), thinSt))
+                     * vec4(equal(FLAG(wMain, BIT_SHALLOW), FLAG(res, BIT_SHALLOW)))
+                     * vec4(equal(FLAG(wMain, BIT_LONG3), FLAG(res, BIT_LONG3)))
+                     * vec4(equal(FLAG(wMain, BIT_LONG4), FLAG(res, BIT_LONG4)));
+      res *= 1.0 - isThinM * (1.0 - mainMatch);
+    }
+    vec4 c45s = cut4(res) * isLine45(res) * vec4(greaterThanEqual(pairSq, vec4(SQ255(40.0))));
+    if (dot(c45s, vec4(1.0)) > 0.5)
+    {
+      ensureCardInfo();
+      vec4 wXs = vec4(gID.z, gIB.w, gIF.x, gIH.y);
+      vec4 wYs = vec4(gIB.z, gIF.w, gIH.x, gID.y);
+      vec4 rSec = FLAG(res, BIT_SEC);
+      vec4 sOppX = vec4(lessThan(vec4(sHSq, sDSq, sBSq, sFSq), vec4(SQ255(XBRZ_SAME_M))));
+      vec4 sOppY = vec4(lessThan(vec4(sFSq, sHSq, sDSq, sBSq), vec4(SQ255(XBRZ_SAME_M))));
+      vec4 swX = c45s * isStLine(wXs) * (1.0 - rSec);
+      vec4 swY = c45s * isShLine(wYs) * rSec;
+      vec4 ovX = c45s * isStLine(wXs) * rSec * sOppX;
+      vec4 ovY = c45s * isShLine(wYs) * (1.0 - rSec) * sOppY;
+      if (dot(swX + swY + ovX + ovY, vec4(1.0)) > 0.5)
+      {
+        vec4 pEX = 1.0 - FLAG(wXs, BIT_SEC);
+        vec4 pEY = FLAG(wYs, BIT_SEC);
+        vec4 needD = max(max(ovX, ovY), max(swX * (1.0 - pEX), swY * (1.0 - pEY)));
+        vec4 dA_I = vec4(0.0);
+        if (dot(needD, vec4(1.0)) > 0.5)
+          dA_I = vec4(float(withinY255(nE, diagColor(vec2(-1.0, -1.0)), XBRZ_SAME_M)),
+                      float(withinY255(nE, diagColor(vec2( 1.0, -1.0)), XBRZ_SAME_M)),
+                      float(withinY255(nE, diagColor(vec2( 1.0,  1.0)), XBRZ_SAME_M)),
+                      float(withinY255(nE, diagColor(vec2(-1.0,  1.0)), XBRZ_SAME_M)));
+        vec4 dropSw = max(swX * max(pEX, dA_I.wxyz), swY * max(pEY, dA_I.yzwx));
+        vec4 dropOv = max(ovX * dA_I.wxyz, ovY * dA_I.yzwx) * triGe4(minCornerSq, pairSq, 1.08 * 1.08, maxCornerSq);
+        res *= 1.0 - max(dropSw, dropOv);
+      }
+    }
+    // 2:1 color-tunneling fix: if a 2:1 cut paints its long-edge neighbor (wY for SHALLOW, wX for STEEP)
+    // while that neighbor's facing 2:1 cut overwrites the entire shared edge with a distinct third color
+    // (diag) closer to our other corner leg, flip BIT_SEC so we join the stripe cleanly.
+    vec4 c21t = cut4(res) * FLAG(res, BIT_LINE) * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_SAME_M))));
+    vec4 rSecT = FLAG(res, BIT_SEC);
+    vec4 tunSh = c21t * FLAG(res, BIT_SHALLOW) * (1.0 - FLAG(res, BIT_STEEP)) * rSecT;
+    vec4 tunSt = c21t * FLAG(res, BIT_STEEP)   * (1.0 - FLAG(res, BIT_SHALLOW)) * (1.0 - rSecT);
+    if (dot(tunSh + tunSt, vec4(1.0)) > 0.5)
+    {
+      ensureCardInfo();
+      vec4 wXt = vec4(gID.z, gIB.w, gIF.x, gIH.y);
+      vec4 wYt = vec4(gIB.z, gIF.w, gIH.x, gID.y);
+      tunSh *= isShLine(wYt) * (1.0 - FLAG(wYt, BIT_SEC));
+      tunSt *= isStLine(wXt) * FLAG(wXt, BIT_SEC);
+      if (dot(tunSh + tunSt, vec4(1.0)) > 0.5)
+      {
+        ensureDiagColor();
+        vec4 dEDt = vec4(distSqY(nE, gCA), distSqY(nE, gCC), distSqY(nE, gCI), distSqY(nE, gCG));
+        vec4 dLegSh = vec4(distSqY(nD, gCC), distSqY(nB, gCI), distSqY(nF, gCG), distSqY(nH, gCA));
+        vec4 dNbrSh = vec4(distSqY(nB, gCC), distSqY(nF, gCI), distSqY(nH, gCG), distSqY(nD, gCA));
+        vec4 dLegSt = vec4(distSqY(nB, gCG), distSqY(nF, gCA), distSqY(nH, gCC), distSqY(nD, gCI));
+        vec4 dNbrSt = vec4(distSqY(nD, gCG), distSqY(nB, gCA), distSqY(nF, gCC), distSqY(nH, gCI));
+        vec4 flSh = tunSh * vec4(greaterThanEqual(dEDt.yzwx, vec4(SQ255(XBRZ_SAME_M))))
+                          * vec4(greaterThanEqual(dNbrSh, vec4(SQ255(XBRZ_SAME_M))))
+                          * vec4(lessThan(dLegSh + vec4(TIE_EPS), dNbrSh));
+        vec4 flSt = tunSt * vec4(greaterThanEqual(dEDt.wxyz, vec4(SQ255(XBRZ_SAME_M))))
+                          * vec4(greaterThanEqual(dNbrSt, vec4(SQ255(XBRZ_SAME_M))))
+                          * vec4(lessThan(dLegSt + vec4(TIE_EPS), dNbrSt));
+        res += BIT_SEC * (flSt - flSh);
+      }
+    }
   }
 
-  // ---- Phase 4: Late Geometric Completions (44, 49, 42b) ----
+  // ---- Phase 4: Late Geometric Completions (44, 49) ----
   if (nE.x <= 0.35 && maxSideSq >= SQ255(XBRZ_END44) && !loneE) res = strokeEnd44(res);
   res = applyRule49(res, res0, pairSq, minSideSq, maxSideSq);
-  if (!loneE && maxSideSq >= mincSq) res = applyRule42b(res, pairSq, minCornerSq);
 
-  // ---- Phase 5: Precompute C1 curve tags (BIT_ARC45 & BIT_ARC21) once at 1x for zero-fetch pass1 ----
-  vec4 c45 = cut4(res) * isLine45(res);
-  if (dot(c45, vec4(1.0)) > 0.5)
-  {
-    ensureCardInfo();
-    vec4 wX  = vec4(gID.z, gIB.w, gIF.x, gIH.y);
-    vec4 wY  = vec4(gIB.z, gIF.w, gIH.x, gID.y);
-    vec4 wXr = vec4(gID.y, gIB.z, gIF.w, gIH.x);
-    vec4 wYr = vec4(gIB.w, gIF.x, gIH.y, gID.z);
-    vec4 shX  = cut4(wX)  * FLAG(wX,  BIT_LINE) * FLAG(wX,  BIT_SHALLOW) * (1.0 - FLAG(wX,  BIT_STEEP));
-    vec4 stY  = cut4(wY)  * FLAG(wY,  BIT_LINE) * FLAG(wY,  BIT_STEEP)   * (1.0 - FLAG(wY,  BIT_SHALLOW));
-    vec4 stXr = cut4(wXr) * FLAG(wXr, BIT_LINE) * FLAG(wXr, BIT_STEEP)   * (1.0 - FLAG(wXr, BIT_SHALLOW));
-    vec4 shYr = cut4(wYr) * FLAG(wYr, BIT_LINE) * FLAG(wYr, BIT_SHALLOW) * (1.0 - FLAG(wYr, BIT_STEEP));
-    vec4 cont = cut4(wY) * isLine45(wY) + stY + cut4(wYr) * isLine45(wYr) + shYr
-              + cut4(wX) * isLine45(wX) + shX + cut4(wXr) * isLine45(wXr) + stXr;
-    res += BIT_ARC45 * c45 * vec4(lessThan(cont, vec4(0.5)));
-  }
-  vec4 is21Base = cut4(res) * FLAG(res, BIT_LINE) * (1.0 - FLAG(res, BIT_LONG3)) * (1.0 - FLAG(res, BIT_LONG4));
-  vec4 c21Sh = is21Base * FLAG(res, BIT_SHALLOW) * (1.0 - FLAG(res, BIT_STEEP));
-  vec4 c21St = is21Base * FLAG(res, BIT_STEEP)   * (1.0 - FLAG(res, BIT_SHALLOW));
-  if (dot(c21Sh + c21St, vec4(1.0)) > 0.5)
-  {
-    ensureCardInfo();
-    ensureDiagInfo();
-    vec4 wX  = vec4(gID.z, gIB.w, gIF.x, gIH.y);
-    vec4 wY  = vec4(gIB.z, gIF.w, gIH.x, gID.y);
-    vec4 wXr = vec4(gID.y, gIB.z, gIF.w, gIH.x);
-    vec4 wYr = vec4(gIB.w, gIF.x, gIH.y, gID.z);
-    // Shallow 2:1: right end P1 meets 45-deg (wX) with no reversing cut (wXr);
-    // left end P0 meets flat horizontal wall (no continuing shallow slope in wDiagSh, no cut on adj corner).
-    vec4 wDiagSh = vec4(gIC.z, gII.w, gIG.x, gIA.y);
-    vec4 shDiagCont = cut4(wDiagSh) * FLAG(wDiagSh, BIT_LINE) * FLAG(wDiagSh, BIT_SHALLOW) * (1.0 - FLAG(wDiagSh, BIT_STEEP));
-    vec4 shRev = cut4(wXr) * FLAG(wXr, BIT_LINE);
-    vec4 shOk = c21Sh * cut4(wX) * isLine45(wX) * (1.0 - shRev)
-              * (1.0 - shDiagCont) * (1.0 - cut4(res.yzwx));
-    // Steep 2:1: exact transpose
-    vec4 wDiagSt = vec4(gIG.z, gIA.w, gIC.x, gII.y);
-    vec4 stDiagCont = cut4(wDiagSt) * FLAG(wDiagSt, BIT_LINE) * FLAG(wDiagSt, BIT_STEEP) * (1.0 - FLAG(wDiagSt, BIT_SHALLOW));
-    vec4 stRev = cut4(wYr) * FLAG(wYr, BIT_LINE);
-    vec4 stOk = c21St * cut4(wY) * isLine45(wY) * (1.0 - stRev)
-              * (1.0 - stDiagCont) * (1.0 - cut4(res.wxyz));
-    res += BIT_ARC21 * (shOk + stOk);
-  }
+  // ---- Phase 5: Precompute C1 curve tags ----
+  res = tagCurvesPhase5(res, vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M)))));
 
   FRAG_OUT = res / 255.0;
 }

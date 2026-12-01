@@ -372,9 +372,12 @@ layout(std140, set = 0, binding = 0) uniform UBO
 {{
 \tmat4 MVP;
 \tfloat XBRZ_MINC;
+\tfloat XBRZ_DIAG;
 }} global;
 #pragma parameter XBRZ_MINC "xBRZ: minimum contrast to round a corner (x/255, 0 = off)" 20 0 80 2
+#pragma parameter XBRZ_DIAG "xBRZ: max color distance on the diagonal (0 = off)" 100 0 160 4
 #define XBRZ_MINC global.XBRZ_MINC
+#define XBRZ_DIAG global.XBRZ_DIAG
 
 {vtx}
 
@@ -442,9 +445,9 @@ layout(set = 0, binding = 3) uniform sampler2D xbrz_crisp_refpass;
             "@PASS1_COORDS@": """  vec2 scale = vScale;
   vec3 scK = vScK.xyz;
   float scArea = vScK.w;
-  vec2 pos = fract(vPx) - vec2(0.5, 0.5);
   ivec2 maxOrig = ivec2(ORIG_SIZE.xy) - ivec2(1);
-  ivec2 ipx = clamp(ivec2(floor(vPx)), ivec2(0), maxOrig);""",
+  ivec2 ipx = clamp(ivec2(vPx), ivec2(0), maxOrig);""",
+            "@PASS1_POS@": """  vec2 pos = fract(vPx) - vec2(0.5, 0.5);""",
         }
 
     vtx = glsl_vertex("TexCoord.xy")
@@ -561,11 +564,14 @@ vec2 ocoord = vec2(0.0);
 #endif""",
         "@STAGE_MATCH@": f"""
 #pragma parameter XBRZ_MINC "xBRZ: minimum contrast to round a corner (x/255, 0 = off)" 20 0 80 2
+#pragma parameter XBRZ_DIAG "xBRZ: max color distance on the diagonal (0 = off)" 100 0 160 4
 {vtx}
 #ifdef PARAMETER_UNIFORM
 uniform COMPAT_PRECISION float XBRZ_MINC;
+uniform COMPAT_PRECISION float XBRZ_DIAG;
 #else
 #define XBRZ_MINC 20.0
+#define XBRZ_DIAG 100.0
 #endif
 
 // the point pass (three passes back), whose color is xBRZ's input: the original image unless other shaders run before xBRZ
@@ -666,9 +672,8 @@ uniform COMPAT_PRECISION vec2 PassPrev4InputSize;
   vec3 scK = TEX1.xyz;
   float scArea = TEX1.w;
 #if __VERSION__ >= 300
-  vec2 pos = fract(vTexCoord) - vec2(0.5, 0.5);
   ivec2 maxOrig = ivec2(ORIG_INPUT_SIZE) - ivec2(1);
-  ivec2 ipx = clamp(ivec2(floor(vTexCoord)), ivec2(0), maxOrig);
+  ivec2 ipx = clamp(ivec2(vTexCoord), ivec2(0), maxOrig);
 #else
   vec2 srcInv = TEX2.xy;
   vec2 origInv = TEX2.zw;
@@ -676,6 +681,9 @@ uniform COMPAT_PRECISION vec2 PassPrev4InputSize;
   vec2 pos = fract(vTexCoord * TextureSize) - vec2(0.5, 0.5);
   vec2 coord = vTexCoord - pos * srcInv;
   vec2 ocoord = coord * TEX3.zw;
+#endif""",
+        "@PASS1_POS@": """#if __VERSION__ >= 300
+  vec2 pos = fract(vTexCoord) - vec2(0.5, 0.5);
 #endif""",
     }
 

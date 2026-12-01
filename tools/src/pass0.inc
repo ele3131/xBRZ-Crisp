@@ -417,7 +417,22 @@ vec4 diagLimitRule26(vec4 res, vec2 coord, vec4 cut, vec4 sec, vec4 pair, vec4 d
     }
   }
   res += BIT_BLOCKED * (1.0 - keep) * cut;
-  res *= 1.0 - (1.0 - keep) * straight * cut;
+  vec4 dropStr = straight;
+  if (XBRZ_MINC > 0.0)
+  {
+    vec4 diagP = vec4(float(sec.x > 0.5 ? alike(B, G) : alike(D, C)), float(sec.y > 0.5 ? alike(F, A) : alike(B, I)),
+                      float(sec.z > 0.5 ? alike(H, C) : alike(F, G)), float(sec.w > 0.5 ? alike(D, I) : alike(H, A)));
+    vec4 minESq26 = vec4(min(distSqY(E, B), distSqY(E, D)), min(distSqY(E, B), distSqY(E, F)),
+                         min(distSqY(E, F), distSqY(E, H)), min(distSqY(E, H), distSqY(E, D)));
+    vec4 stepQ = vec4(float(sec.x > 0.5 ? (alike(D, A) && alike(D, N_p0_m2) && !alike(E, F)) : (alike(B, A) && alike(B, N_m2_p0) && !alike(E, H))),
+                      float(sec.y > 0.5 ? (alike(B, C) && alike(B, N_p2_p0) && !alike(E, H)) : (alike(F, C) && alike(F, N_p0_m2) && !alike(E, D))),
+                      float(sec.z > 0.5 ? (alike(F, I) && alike(F, N_p0_p2) && !alike(E, D)) : (alike(H, I) && alike(H, N_p2_p0) && !alike(E, B))),
+                      float(sec.w > 0.5 ? (alike(H, G) && alike(H, N_m2_p0) && !alike(E, B)) : (alike(D, G) && alike(D, N_p0_p2) && !alike(E, F))))
+               * vec4(greaterThanEqual(minESq26, vec4(SQ255(64.0))))
+               * vec4(lessThan(lQ, vec4(XBRZ_BLACK))) * vec4(lessThan(lQ + XBRZ_OUTLINE, min(lP, vec4(lE))));
+    dropStr *= 1.0 - max(diagP, stepQ);
+  }
+  res *= 1.0 - (1.0 - keep) * dropStr * cut;
   return res;
 }
 
@@ -862,7 +877,9 @@ vec4 lineInOtherColor(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3
   dark = max(dark, stripes);
   tint = max(tint, tint0 * stripes);
   vec4 flip = st - sec;
-  vec4 shape = lone ? (16.0 * sh + 64.0 * st + 32.0 * FLAG(r, 32.0)) * (1.0 - stripes) : vec4(0.0);
+  vec4 minOpp18 = vec4(min(dEF, dEH), min(dED, dEH), min(dEB, dED), min(dEB, dEF));
+  vec4 keepShape18 = vec4(lessThan(minOpp18, 0.6 * min(dE1, dE2)));
+  vec4 shape = lone ? (16.0 * sh + 64.0 * st + 32.0 * FLAG(r, 32.0)) * (1.0 - max(stripes, keepShape18)) : vec4(0.0);
   res -= tint * dark * (shape - 8.0 * flip);
   res *= 1.0 - tint * (1.0 - dark);
   res -= 128.0 * vec4(greaterThanEqual(r, vec4(128.0))) * tint * dark;

@@ -25,8 +25,8 @@
 // Pass-to-Rule Index:
 //   point   (point.inc, point_checker46.inc)           : xBRZ 2x2 preprocessing, T-junction/dark-outline guards, Rules 31, 36, 46
 //   pass0   (pass0.inc)                                : xBRZ corner decisions, Rules 1-11, 13, 15, 16, 18, 30, 32, 33
-//   resolve (resolve.inc, resolve_steps14/junc20.inc)  : Rules 1 (weak), 2 (chain/meet), 9 (2nd), 14-15b, 17, 19-21 (incl. 20b crosshair bar), 23, 24, 28, 29, 37
-//   match   (match.inc, match_r26/r28/junc/strokes.inc): Rules 26, 28-28b, 38-41, 42b, 43-45, 48, 49 + BIT_ARC45/BIT_ARC21 curve tags
+//   resolve (resolve.inc, resolve_steps14/junc20.inc)  : Rules 1 (weak), 2 (chain/meet), 9 (2nd), 14-15b, 17, 19-21, 23, 24, 28, 29, 37
+//   match   (match.inc, match_r26/r28/junc/strokes.inc): Rules 26, 28-28b, 38-41, 43-45, 48, 49 + orphan-2:1/swap/overlap/tunneling guards + BIT_ARC45/BIT_ARC21 curve tags
 //   pass1   (pass1.inc)                                : Zero-neighbor-fetch output rasterization (45-deg, 2:1, 3:1, 4:1, small/thin, C1 arcs & flat->2:1->45-deg parabolas)
 //
 // Decision-Word Bit Layout (0..255 per corner channel: x=TL, y=TR, z=BR, w=BL):
@@ -43,7 +43,8 @@
 //    YCbCr distance) is left square, so low-contrast shading, dithering and textures (grass,
 //    foliage, stone) keep their pixel detail, while outlines, text and sprites are smoothed as in
 //    xBRZ. A corner up to 4 below the limit is weak: it is still rounded when the same corner of both
-//    neighbours along its cut is rounded, so a diagonal edge has no tooth where its contrast dips.
+//    neighbours along its cut is rounded, or when a clean 2-color 2:1 weak corner pairs with a strong
+//    same-slope 2:1 cut on the opposite corner, so a diagonal edge has no tooth where its contrast dips.
 // 2. Diagonal limit (XBRZ_DIAG): a corner is blocked when the two colors on its diagonal (the colors
 //    the cut would join) differ by more than XBRZ_DIAG, so a junction of three different colors is
 //    not pulled into a fake diagonal (an idea from torcado's cleanEdge, MIT license).
@@ -210,8 +211,7 @@
 //     (where both arms wrap the facing corner cleanly) keeps its cut. On a
 //     4-color orthogonal tile crosshair (where two adjacent quadrants are solid 2x2 blocks and both opposite
 //     colors extend straight orthogonally), flat-block continuations, diagonal runs, and wide ramps do not
-//     rescue the corner, and any 3+ color corner (dLO >= 30) on a 1-pixel bar flush against an adjacent
-//     4-color orthogonal crosshair (20b, folded from ex-38b) likewise stays square.
+//     rescue the corner.
 // 21. A straight line does not bend: a corner is not painted with the color of a pixel that lies in a
 //     straight line of three of its color along the pixel's side (including when the two flanking pixels
 //     match within XBRZ_SAME and the middle pixel sits within XBRZ_MINC of both), where the corner's other
@@ -356,7 +356,7 @@
 //     Not where the two colors the cut joins are two shades of one stroke (under XBRZ_STEP38 as far apart as
 //     the other colors, capped at 50 YCbCr so genuinely distinct colors at high-contrast junctions still stay
 //     square), like the dark brown and brown outline of a hood, which bends there as in xBRZ.
-//     (Ex-38b 1-pixel bar at a 4-color orthogonal crosshair was folded into rule 20b in resolve.inc in v4.0.)
+//     (Ex-38b was pruned in v4.3.)
 // 39. A tie on a ramp: where E's two neighbors at a corner are equally far from E and E lies on the straight
 //     ramp between them, neither color has a better claim to the corner when the pixel across it is a
 //     fourth color, so the corner stays square and E touches both, like the light pink under the white of
@@ -376,10 +376,7 @@
 //     colliding 2:1 cuts are stripped to 45 degrees and a missing multi-tone 45-degree corner whose two
 //     outer neighbors are closer to each other than to E (pairSq < minSideSq) is completed when confirmed
 //     by an adjacent 45-degree line in E's color.
-// 42. Convex bevel completion (42b; 42a pruned in v4.0): where a 2-pixel run of a mid-tone pixel E sits beside
-//     a 2-pixel brighter wall S and shares a darker background U whose facing corner already cuts into E with a
-//     45-degree line (with the outer corners of U and S uncut), E's uncut corner is beveled at 45 degrees in
-//     U's color to complete the convex corner.
+// 42. (Removed in v4.3 — 42a pruned in v4.0, 42b pruned in v4.3.)
 // 43. A dome: where the resolve pass took back a corner of a 2-pixel run, and a cap color runs over the run
 //     and past both ends while the run ends on both sides in one other color, the corner is cut again (if the
 //     mirror corner of the run's other pixel is cut), so the cap ends round on both sides, like the top of
@@ -632,7 +629,7 @@ vec4 activeCutOf(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(
 // A cut that is not weak (blend 3); keeps blocked (bit 128) when resolve may still rescue it
 vec4 cutNoWeak(vec4 w)   { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))); }
 vec4 drawsLine4(vec4 r)  { return activeCutOf(r) * FLAG(r, BIT_LINE); }
-vec4 isLine45(vec4 r)    { return FLAG(r, BIT_LINE) * (1.0 - FLAG(r, BIT_SHALLOW)) * (1.0 - FLAG(r, BIT_STEEP)) * vec4(equal(FLAG(r, BIT_LONG3) + FLAG(r, BIT_LONG4), vec4(0.0))); }
+vec4 isLine45(vec4 r)    { return FLAG(r, BIT_LINE) * vec4(lessThan(r, vec4(15.5))); }
 float wordPlain(bool sec)  { return sec ? (1.0 + BIT_SEC) : 1.0; }
 float wordLine45(bool sec) { return sec ? (1.0 + BIT_LINE + BIT_SEC) : (1.0 + BIT_LINE); }
 // ---- rule tunables (XBRZ_MINC and XBRZ_DIAG are in the menu) ----
@@ -1075,7 +1072,22 @@ vec4 diagLimitRule26(vec4 res, vec2 coord, vec4 cut, vec4 sec, vec4 pair, vec4 d
     }
   }
   res += BIT_BLOCKED * (1.0 - keep) * cut;
-  res *= 1.0 - (1.0 - keep) * straight * cut;
+  vec4 dropStr = straight;
+  if (XBRZ_MINC > 0.0)
+  {
+    vec4 diagP = vec4(float(sec.x > 0.5 ? alike(B, G) : alike(D, C)), float(sec.y > 0.5 ? alike(F, A) : alike(B, I)),
+                      float(sec.z > 0.5 ? alike(H, C) : alike(F, G)), float(sec.w > 0.5 ? alike(D, I) : alike(H, A)));
+    vec4 minESq26 = vec4(min(distSqY(E, B), distSqY(E, D)), min(distSqY(E, B), distSqY(E, F)),
+                         min(distSqY(E, F), distSqY(E, H)), min(distSqY(E, H), distSqY(E, D)));
+    vec4 stepQ = vec4(float(sec.x > 0.5 ? (alike(D, A) && alike(D, N_p0_m2) && !alike(E, F)) : (alike(B, A) && alike(B, N_m2_p0) && !alike(E, H))),
+                      float(sec.y > 0.5 ? (alike(B, C) && alike(B, N_p2_p0) && !alike(E, H)) : (alike(F, C) && alike(F, N_p0_m2) && !alike(E, D))),
+                      float(sec.z > 0.5 ? (alike(F, I) && alike(F, N_p0_p2) && !alike(E, D)) : (alike(H, I) && alike(H, N_p2_p0) && !alike(E, B))),
+                      float(sec.w > 0.5 ? (alike(H, G) && alike(H, N_m2_p0) && !alike(E, B)) : (alike(D, G) && alike(D, N_p0_p2) && !alike(E, F))))
+               * vec4(greaterThanEqual(minESq26, vec4(SQ255(64.0))))
+               * vec4(lessThan(lQ, vec4(XBRZ_BLACK))) * vec4(lessThan(lQ + XBRZ_OUTLINE, min(lP, vec4(lE))));
+    dropStr *= 1.0 - max(diagP, stepQ);
+  }
+  res *= 1.0 - (1.0 - keep) * dropStr * cut;
   return res;
 }
 
@@ -1520,7 +1532,9 @@ vec4 lineInOtherColor(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3
   dark = max(dark, stripes);
   tint = max(tint, tint0 * stripes);
   vec4 flip = st - sec;
-  vec4 shape = lone ? (16.0 * sh + 64.0 * st + 32.0 * FLAG(r, 32.0)) * (1.0 - stripes) : vec4(0.0);
+  vec4 minOpp18 = vec4(min(dEF, dEH), min(dED, dEH), min(dEB, dED), min(dEB, dEF));
+  vec4 keepShape18 = vec4(lessThan(minOpp18, 0.6 * min(dE1, dE2)));
+  vec4 shape = lone ? (16.0 * sh + 64.0 * st + 32.0 * FLAG(r, 32.0)) * (1.0 - max(stripes, keepShape18)) : vec4(0.0);
   res -= tint * dark * (shape - 8.0 * flip);
   res *= 1.0 - tint * (1.0 - dark);
   res -= 128.0 * vec4(greaterThanEqual(r, vec4(128.0))) * tint * dark;

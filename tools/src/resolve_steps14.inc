@@ -2,6 +2,7 @@
 // Resolve pass — Straight steps (Rule 14)
 // ============================================================================================
 
+#define XBRZ_STRAIGHT_LONG 48.0 // 14. minimum contrast for paired 3:1/4:1 steps
 bool lighterSide(vec3 side, vec3 stroke) { return side.x > stroke.x && !withinY255(side, stroke, XBRZ_STRAIGHT); }
 float sideTones(inout vec3 t1, inout vec3 t2, float n, vec3 c)
 {
@@ -93,7 +94,7 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
   nn = vec4(0.0); ty = vec4(0.0); thinN = vec4(0.0); thinSteep = vec4(0.0);
   vec4 dEv14Sq = dE1Sq.xzwy, dEh14Sq = dE1Sq.yxzw;
   vec4 lineOn = line * isCut(blendResult)
-              * vec4(greaterThanEqual(max(dEv14Sq, dEh14Sq), vec4(SQ255(XBRZ_STRAIGHT))))
+              * vec4(greaterThanEqual(max(dEv14Sq, dEh14Sq), vec4(SQ255(XBRZ_STRAIGHT_LONG))))
               * vec4(greaterThan(min(dEv14Sq, dEh14Sq), vec4(SQ255(XBRZ_TONE))));
   vec4 free = vec4(equal(blendResult, vec4(0.0)));
   if (anyCut(blendResult))
@@ -147,8 +148,8 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
         }
       }
       vec2 s = vec2(0.), a = v, b = h;
-      bool need = lo > 0.0 && dot(m, dEv14Sq) >= SQ255(XBRZ_STRAIGHT);
-      if (j == 1) { a = h; b = v; need = lo > 0.0 && dot(m, dEh14Sq) >= SQ255(XBRZ_STRAIGHT); }
+      bool need = lo > 0.0 && dot(m, dEv14Sq) >= SQ255(XBRZ_STRAIGHT_LONG);
+      if (j == 1) { a = h; b = v; need = lo > 0.0 && dot(m, dEh14Sq) >= SQ255(XBRZ_STRAIGHT_LONG); }
       else if (j == 2) { s = v; need = steepOk; }
       else if (j == 3) { s = v; a = h; b = v; need = steepOk && max(r2.x, r2.y * xs) >= 3.0; }
       else if (j == 4) { s = h; a = h; b = v; need = shallowOk; }
@@ -161,7 +162,11 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
                : ((j == 1 && haveHPix) ? hPix
                : (((j == 3 || j == 5) && haveDiagPix) ? (k == 0 ? cachedA : (k == 1 ? cachedC : (k == 2 ? cachedI : cachedG)))
                : at(s + a)));
-        if (!withinY255(X, Y, XBRZ_STRAIGHT)) rr = stepRun(X, Y, s, a, b, j >= 2 || ryOk, j < 2);
+        if (!withinY255(X, Y, XBRZ_STRAIGHT_LONG))
+        {
+          rr = stepRun(X, Y, s, a, b, j >= 2 || ryOk, j < 2);
+          if (withinY255(X, Y, XBRZ_STRAIGHT)) rr *= vec2(greaterThanEqual(rr, vec2(3.0)));
+        }
       }
       if (j == 0) r0 = rr; else if (j == 1) r1 = rr; else if (j == 2) r2 = rr;
       else if (j == 3) r3 = rr; else if (j == 4) r4 = rr; else r5 = rr;

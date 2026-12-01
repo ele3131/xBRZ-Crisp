@@ -687,17 +687,21 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
     // Two-tone shaded slopes (e.g. light/dark green on a hill) and soft shadows stay untouched.
     bool oneJG = (r.x > 0) != (r.w > 0);
     bool oneFK = (r.y > 0) != (r.z > 0);
-    if (oneJG && dJgSq > dFkSq && dJgSq > SQ255(XBRZ_DIAG) && dFkSq >= SQ255(64.0))
+    if (oneJG && dJgSq > dFkSq && dFkSq >= SQ255(48.0))
     {
-      float dOSq = r.x > 0 ? (eqGK ? distSqY(kf, kj) : distSqY(kf, kg))
-                           : (eqFG ? distSqY(kk, kj) : distSqY(kk, kg));
-      if (dOSq >= SQ255(64.0) && sDiag.y + sqrt(dOSq) > 1.15 * sDiag.x) r = ivec4(BLEND_NONE);
+      vec3 oA = r.x > 0 ? kf : kk, oB = (r.x > 0 ? eqGK : eqFG) ? kj : kg;
+      float dOSq = distSqY(oA, oB);
+      bool big3 = (dJgSq > SQ255(XBRZ_DIAG) && dFkSq >= SQ255(64.0) && dOSq >= max(SQ255(64.0), 0.25 * dFkSq))
+               || (max(r.x, r.w) == BLEND_NORMAL && min(oA.x, oB.x) < 0.20 && dOSq >= SQ255(XBRZ_DIAG) && dJgSq >= SQ255(64.0) && dJgSq <= SQ255(XBRZ_DIAG));
+      if (big3 && sDiag.y + sqrt(dOSq) > 1.15 * sDiag.x) r = ivec4(BLEND_NONE);
     }
-    else if (oneFK && dFkSq > dJgSq && dFkSq > SQ255(XBRZ_DIAG) && dJgSq >= SQ255(64.0))
+    else if (oneFK && dFkSq > dJgSq && dJgSq >= SQ255(48.0))
     {
-      float dOSq = r.y > 0 ? (eqFJ ? distSqY(kg, kk) : distSqY(kg, kf))
-                           : (eqFG ? distSqY(kj, kk) : distSqY(kj, kf));
-      if (dOSq >= SQ255(64.0) && sDiag.x + sqrt(dOSq) > 1.15 * sDiag.y) r = ivec4(BLEND_NONE);
+      vec3 oA = r.y > 0 ? kg : kj, oB = (r.y > 0 ? eqFJ : eqFG) ? kk : kf;
+      float dOSq = distSqY(oA, oB);
+      bool big3 = (dFkSq > SQ255(XBRZ_DIAG) && dJgSq >= SQ255(64.0) && dOSq >= max(SQ255(64.0), 0.25 * dJgSq))
+               || (max(r.y, r.z) == BLEND_NORMAL && min(oA.x, oB.x) < 0.20 && dOSq >= SQ255(XBRZ_DIAG) && dFkSq >= SQ255(64.0) && dFkSq <= SQ255(XBRZ_DIAG));
+      if (big3 && sDiag.x + sqrt(dOSq) > 1.15 * sDiag.y) r = ivec4(BLEND_NONE);
     }
     bool eqFK = eq(kf, kk), eqGJ = eq(kg, kj);
     bool isChecker = eqFK && eqGJ && !eqFG;
@@ -762,25 +766,26 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
           r = bgFK ? ivec4(BLEND_NORMAL, BLEND_NONE, BLEND_NONE, BLEND_NORMAL) : ivec4(BLEND_NONE, BLEND_NORMAL, BLEND_NORMAL, BLEND_NONE);
       }
     }
+  }
+  if (XBRZ_DIAG > 0.0 && r.x + r.y + r.z + r.w > 0)
+  {
     // 46. a 2x2 checker (exact, shaded, or 50% mesh) inside a checker texture (or its edge against a solid wall) keeps its corners square
-    if (r.x + r.y + r.z + r.w > 0)
+    if (eqFG || eqJK || eqFJ || eqGK)
     {
-      if (eqFG || eqJK || eqFJ || eqGK)
-      {
-        if (checkerEdge46(coord, kb, kc, ke, kf, kg, kh, ki, kj, kk, kl, kn, ko, eqFG, eqFJ, eqJK, eqGK, jgSq, fkSq, dFkSq, dJgSq))
-          r = ivec4(BLEND_NONE);
-      }
+      if (checkerEdge46(coord, kb, kc, ke, kf, kg, kh, ki, kj, kk, kl, kn, ko, eqFG, eqFJ, eqJK, eqGK, jgSq, fkSq, dFkSq, dJgSq))
+        r = ivec4(BLEND_NONE);
+    }
+    else
+    {
+      bool isChecker46 = eq(kf, kk) && eq(kg, kj) && !eqFG;
+      if (isChecker46 && checker46(coord, kf, kg, kb, kc, ke, kh, ki, kl, kn, ko))
+        r = ivec4(BLEND_NONE);
       else
       {
-        if (isChecker && checker46(coord, kf, kg, kb, kc, ke, kh, ki, kl, kn, ko))
+        float dFG = distSqY(kf, kg), dFJ = distSqY(kf, kj);
+        if (min(dFkSq, dJgSq) < 0.18 * min(dFG, dFJ)
+            && checkerShaded46(coord, kf, kg, kj, kk, dFkSq, dJgSq, dFG, dFJ, kb, kc, ke, kh, ki, kl, kn, ko))
           r = ivec4(BLEND_NONE);
-        else
-        {
-          float dFG = distSqY(kf, kg), dFJ = distSqY(kf, kj);
-          if (min(dFkSq, dJgSq) < 0.18 * min(dFG, dFJ)
-              && checkerShaded46(coord, kf, kg, kj, kk, dFkSq, dJgSq, dFG, dFJ, kb, kc, ke, kh, ki, kl, kn, ko))
-            r = ivec4(BLEND_NONE);
-        }
       }
     }
   }

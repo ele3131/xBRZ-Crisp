@@ -25,8 +25,8 @@
 // Pass-to-Rule Index:
 //   point   (point.inc, point_checker46.inc)           : xBRZ 2x2 preprocessing, T-junction/dark-outline guards, Rules 31, 36, 46
 //   pass0   (pass0.inc)                                : xBRZ corner decisions, Rules 1-11, 13, 15, 16, 18, 30, 32, 33
-//   resolve (resolve.inc, resolve_steps14/junc20.inc)  : Rules 1 (weak), 2 (chain/meet), 9 (2nd), 14-15b, 17, 19-21 (incl. 20b crosshair bar), 23, 24, 28, 29, 37
-//   match   (match.inc, match_r26/r28/junc/strokes.inc): Rules 26, 28-28b, 38-41, 42b, 43-45, 48, 49 + BIT_ARC45/BIT_ARC21 curve tags
+//   resolve (resolve.inc, resolve_steps14/junc20.inc)  : Rules 1 (weak), 2 (chain/meet), 9 (2nd), 14-15b, 17, 19-21, 23, 24, 28, 29, 37
+//   match   (match.inc, match_r26/r28/junc/strokes.inc): Rules 26, 28-28b, 38-41, 43-45, 48, 49 + orphan-2:1/swap/overlap/tunneling guards + BIT_ARC45/BIT_ARC21 curve tags
 //   pass1   (pass1.inc)                                : Zero-neighbor-fetch output rasterization (45-deg, 2:1, 3:1, 4:1, small/thin, C1 arcs & flat->2:1->45-deg parabolas)
 //
 // Decision-Word Bit Layout (0..255 per corner channel: x=TL, y=TR, z=BR, w=BL):
@@ -43,7 +43,8 @@
 //    YCbCr distance) is left square, so low-contrast shading, dithering and textures (grass,
 //    foliage, stone) keep their pixel detail, while outlines, text and sprites are smoothed as in
 //    xBRZ. A corner up to 4 below the limit is weak: it is still rounded when the same corner of both
-//    neighbours along its cut is rounded, so a diagonal edge has no tooth where its contrast dips.
+//    neighbours along its cut is rounded, or when a clean 2-color 2:1 weak corner pairs with a strong
+//    same-slope 2:1 cut on the opposite corner, so a diagonal edge has no tooth where its contrast dips.
 // 2. Diagonal limit (XBRZ_DIAG): a corner is blocked when the two colors on its diagonal (the colors
 //    the cut would join) differ by more than XBRZ_DIAG, so a junction of three different colors is
 //    not pulled into a fake diagonal (an idea from torcado's cleanEdge, MIT license).
@@ -210,8 +211,7 @@
 //     (where both arms wrap the facing corner cleanly) keeps its cut. On a
 //     4-color orthogonal tile crosshair (where two adjacent quadrants are solid 2x2 blocks and both opposite
 //     colors extend straight orthogonally), flat-block continuations, diagonal runs, and wide ramps do not
-//     rescue the corner, and any 3+ color corner (dLO >= 30) on a 1-pixel bar flush against an adjacent
-//     4-color orthogonal crosshair (20b, folded from ex-38b) likewise stays square.
+//     rescue the corner.
 // 21. A straight line does not bend: a corner is not painted with the color of a pixel that lies in a
 //     straight line of three of its color along the pixel's side (including when the two flanking pixels
 //     match within XBRZ_SAME and the middle pixel sits within XBRZ_MINC of both), where the corner's other
@@ -356,7 +356,7 @@
 //     Not where the two colors the cut joins are two shades of one stroke (under XBRZ_STEP38 as far apart as
 //     the other colors, capped at 50 YCbCr so genuinely distinct colors at high-contrast junctions still stay
 //     square), like the dark brown and brown outline of a hood, which bends there as in xBRZ.
-//     (Ex-38b 1-pixel bar at a 4-color orthogonal crosshair was folded into rule 20b in resolve.inc in v4.0.)
+//     (Ex-38b was pruned in v4.3.)
 // 39. A tie on a ramp: where E's two neighbors at a corner are equally far from E and E lies on the straight
 //     ramp between them, neither color has a better claim to the corner when the pixel across it is a
 //     fourth color, so the corner stays square and E touches both, like the light pink under the white of
@@ -376,10 +376,7 @@
 //     colliding 2:1 cuts are stripped to 45 degrees and a missing multi-tone 45-degree corner whose two
 //     outer neighbors are closer to each other than to E (pairSq < minSideSq) is completed when confirmed
 //     by an adjacent 45-degree line in E's color.
-// 42. Convex bevel completion (42b; 42a pruned in v4.0): where a 2-pixel run of a mid-tone pixel E sits beside
-//     a 2-pixel brighter wall S and shares a darker background U whose facing corner already cuts into E with a
-//     45-degree line (with the outer corners of U and S uncut), E's uncut corner is beveled at 45 degrees in
-//     U's color to complete the convex corner.
+// 42. (Removed in v4.3 — 42a pruned in v4.0, 42b pruned in v4.3.)
 // 43. A dome: where the resolve pass took back a corner of a 2-pixel run, and a cap color runs over the run
 //     and past both ends while the run ends on both sides in one other color, the corner is cut again (if the
 //     mirror corner of the run's other pixel is cut), so the cap ends round on both sides, like the top of

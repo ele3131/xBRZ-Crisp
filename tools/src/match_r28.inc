@@ -6,8 +6,10 @@
 // - 28b: unflip a Rule-18 dark 2:1 line (painting O along N, d(E,N) < min(60, d(E,O)), pair >= 40) back to N
 vec4 applyRule28Match(vec4 res, vec4 pairSq)
 {
-  vec4 sh28 = FLAG(res, BIT_SHALLOW), st28 = FLAG(res, BIT_STEEP), sec28 = FLAG(res, BIT_SEC);
+  vec4 sh28 = FLAG(res, BIT_SHALLOW), st28 = FLAG(res, BIT_STEEP);
   vec4 base28 = cut4(res) * FLAG(res, BIT_LINE) * (1.0 - FLAG(res, BIT_LONG3)) * (1.0 - FLAG(res, BIT_LONG4));
+  if (dot(base28 * (sh28 + st28), vec4(1.0)) < 0.5) return res;
+  vec4 sec28 = FLAG(res, BIT_SEC);
   vec4 p28 = base28 * mix(st28, sh28, sec28);
   if (dot(p28, vec4(1.0)) > 0.5)
   {
