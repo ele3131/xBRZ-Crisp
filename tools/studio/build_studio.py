@@ -1,19 +1,29 @@
 #!/usr/bin/env python3
-"""Build a self-contained offline Studio v4 HTML comparator (Desktop + Mobile).
+"""Build a self-contained offline Studio v5 HTML comparator (Desktop + Mobile).
+
+Key v5 optimizations (100% pixel-exact 6x lossless fidelity):
+  - `new` layer encoded as bounding-box cropped RGBA lossless WebP patch over 6x
+    nearest-neighbor `orig` whenever smaller than full RGB WebP (~27% smaller `new`).
+  - All sparse diff layers (`newPatch`, `oldPatch`, `xbrzPatch`, `nextPatch`) cropped
+    to their tight bounding box `[x, y, w, h, blob]` to save bytes and browser RAM.
+  - Pure printable-ASCII Base85 (`w85:...`, RFC 1924 with `<` -> `'`) cuts binary
+    encoding overhead from +33.3% (Base64) to +25.0% with zero JSON escaping.
+  - JSON data emitted inside `<script type="application/json">` for fast C++ JSON.parse
+    and instant `node --check` verification.
+  - Declarative `tools/studio/scenes.json` + optional `--spots-file` overlay for
+    zero-friction round updates without editing Python.
 
 Usage examples (run from repo root):
   # Compare current working-tree shaders against git HEAD (default):
   python3 tools/studio/build_studio.py --out build/xbrz_crisp_studio.html
 
-  # Build a Desktop App-safe (< 900 KB) diff-only comparator against a git tag:
-  python3 tools/studio/build_studio.py --baseline-ref 4.1 --preset desktop --out build/v42_desktop.studio.html
-
-  # Compare against pre-rendered 6x baseline PNGs in a cache directory:
-  python3 tools/studio/build_studio.py --baseline-dir /path/to/baseline_6x --out build/studio.html
+  # Build a diff-only comparator against a git tag with round-specific spots:
+  python3 tools/studio/build_studio.py --baseline-ref 4.3 --preset desktop \\
+      --baseline-label 4.3 --cand-label r18 --out build/v43_r18_desktop.html
 """
 import argparse
 import base64
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 import glob
 import hashlib
 import io
@@ -28,16 +38,22 @@ import time
 from pathlib import Path
 
 os.environ.setdefault("LP_NATIVE_VECTOR_WIDTH", "128")
+os.environ.setdefault("GALLIVM_PERF", "nopt")
 
 STUDIO_DIR = Path(__file__).resolve().parent
 REPO_ROOT = STUDIO_DIR.parents[1]
 TOOLS_DIR = REPO_ROOT / "tools"
 TEMPLATE_PATH = STUDIO_DIR / "studio_template.html"
+CSS_PATH = STUDIO_DIR / "studio.css"
+JS_PATH = STUDIO_DIR / "studio_app.js"
+DEFAULT_SCENES_PATH = STUDIO_DIR / "scenes.json"
 DEFAULT_SUITE_DIR = Path(os.environ.get("XBRZ_SUITE_DIR", str(Path.home() / ".cache" / "xbrz-crisp" / "suite50")))
+DEFAULT_XBRZ_CACHE_DIR = Path(os.environ.get("XBRZ_PLAIN_CACHE_DIR", str(Path.home() / ".cache" / "xbrz-crisp" / "xbrz19")))
 
 sys.path.insert(0, str(TOOLS_DIR))
 import numpy as np
 from PIL import Image
+import lab
 from verify import HeadlessGLES
 
 SHADER_REL_PATHS = [
@@ -48,146 +64,109 @@ SHADER_REL_PATHS = [
     "shaders/shaders_glsl/xbrz/shaders/xbrz-crisp/xbrz-crisp-pass1.glsl",
 ]
 
-PLACEHOLDER = "/*__STUDIO_DATA__*/[]"
-META_PLACEHOLDER = "/*__STUDIO_META__*/{}"
+CSS_PLACEHOLDER = "/*__STUDIO_CSS__*/"
+JS_PLACEHOLDER = "/*__STUDIO_JS__*/"
+DATA_PLACEHOLDER = "/*__STUDIO_DATA__*/"
+META_PLACEHOLDER = "/*__STUDIO_META__*/"
 
-# Curated Golden Sun + multi-console showcase items.
-# Items whose sceneId is not present (e.g., optional --extra-dir scenes) are skipped cleanly.
-DEFAULT_ITEMS = [
-    # ---- Golden Sun dedicated section ----
-    dict(id="gs1_isaac_vil", cat="gs", sceneId="docs_gs_village", priority=True,
-         title="GS1 Vila — Isaac", badge="C1 + R26",
-         note="Curvas C1 preservadas (pixels cheios como na 4.1) sem forçar inclinações extras.",
-         box=(108, 68, 136, 96),
-         autoSpots=[{"x": 124, "y": 82, "label": "Pescoço"}, {"x": 123, "y": 83, "label": "Gola"}, {"x": 122, "y": 84, "label": "Peito"}]),
-    dict(id="gs1_fireball", cat="gs", sceneId="docs_gs_menu",
-         title="GS1 Menu — Fireball", badge="Regra 49",
-         note="Remove a mordida azul no anel amarelo do ícone Fireball.",
-         box=(116, 30, 146, 52),
-         autoSpots=[{"x": 125, "y": 37, "label": "Fireball R49"}]),
-    dict(id="gs1_hud_hp", cat="gs", sceneId="docs_gs_battle",
-         title="GS1 Batalha — HUD HP/PP", badge="Regra 44",
-         note="Remove as lascas azuis na sombra preta dentro de todos os 'HP'.",
-         box=(138, 0, 238, 28),
-         autoSpots=[{"x": 147, "y": 12, "label": "HP Isaac"}, {"x": 195, "y": 12, "label": "HP Garet"}]),
-    dict(id="gs1_slimes", cat="gs", sceneId="docs_gs_battle",
-         title="GS1 Batalha — Slimes", badge="Sprites",
-         note="Verifica contornos, olhos e focinhos dos 3 Slimes.",
-         box=(42, 95, 96, 128),
-         autoSpots=[{"x": 52, "y": 108, "label": "Olho Slime"}, {"x": 75, "y": 105, "label": "Slime Meio"}]),
-    dict(id="gs2_hud_jenna", cat="gs", sceneId="docs_gs2_battle",
-         title="GS2 Batalha — HUD Jenna", badge="Regra 44",
-         note="Remove lascas azuis no 'H'/'6' e a lasca cinza na barra #0000FF sob o '4'.",
-         box=(138, 0, 238, 28),
-         autoSpots=[{"x": 147, "y": 12, "label": "HP Jenna"}, {"x": 169, "y": 12, "label": "'6' R44"}, {"x": 169, "y": 23, "label": "Barra PP"}]),
-    dict(id="gs2_jenna_sheba", cat="gs", sceneId="docs_gs2_battle", priority=True,
-         title="GS2 Batalha — Espada, Jenna & Sheba", badge="Espada 4.3",
-         note="Sobreposição (165,81), cavalete cinza (165,82) e beliscões (159,93)/(164,82) corrigidos na 4.3.",
-         box=(156, 78, 212, 122),
-         autoSpots=[{"x": 165, "y": 82, "label": "Cavalete (165,82)"}, {"x": 165, "y": 81, "label": "Sobrep. (165,81)"}, {"x": 159, "y": 93, "label": "(159,93)"}, {"x": 164, "y": 82, "label": "(164,82)"}]),
-    dict(id="gs2_felix_cape", cat="gs", sceneId="docs_gs2_battle", priority=True,
-         title="GS2 Batalha — Capa do Felix", badge="4.3 Fix",
-         note="Sobra preta fantasma (132,114) removida na 4.3 e dobras azuis preservadas.",
-         box=(122, 94, 158, 126),
-         autoSpots=[{"x": 132, "y": 114, "label": "(132,114)"}, {"x": 132, "y": 112, "label": "Bainha Felix"}]),
-    dict(id="gs2_jp_jenna", cat="gs", sceneId="s50_gba_gs2_jp_snap", priority=True,
-         title="GS2 Overworld JP — Jenna", badge="4.3 Fix",
-         note="Regressão (132,131) corrigida na 4.3; vestido roxo e cabelo da Jenna.",
-         box=(116, 98, 160, 142),
-         autoSpots=[{"x": 132, "y": 131, "label": "(132,131)"}, {"x": 134, "y": 127, "label": "Vestido Roxo"}, {"x": 135, "y": 118, "label": "Cabelo Jenna"}]),
-    dict(id="gs1_camelot", cat="gs", sceneId="s50_gba_gs1_title",
-         title="GS1 Título — 'CAMELOT'", badge="Regra 10",
-         note="Curva interna do 'C' em 'CAMELOT' limpa sem dente branco quadrado.",
-         box=(138, 136, 214, 158),
-         autoSpots=[{"x": 151, "y": 147, "label": "'C' CAMELOT"}]),
-    dict(id="gs2_wheel", cat="gs", sceneId="s50_gba_gs2_title", priority=True,
-         title="GS2 Título — Roda Dourada", badge="4.3 Fix",
-         note="Rampas lineares (64,38)/(63,41) e pixel preto (56,19) preservados na 4.3.",
-         box=(6, 8, 96, 96),
-         autoSpots=[{"x": 56, "y": 19, "label": "(56,19)"}, {"x": 64, "y": 38, "label": "(64,38)"}, {"x": 63, "y": 41, "label": "(63,41)"}]),
-    dict(id="gs1_village_full", cat="gs", sceneId="docs_gs_village",
-         title="GS1 Vila — Cena Completa", badge="240×160",
-         note="Cena completa da vila de Vale (grama, sprites, casa, ponte).",
-         box=None,
-         autoSpots=[{"x": 14, "y": 115, "label": "Rampa 2:1→45° (14,115)"}, {"x": 14, "y": 110, "label": "Rosa (14,110)"}, {"x": 15, "y": 108, "label": "Cinza (15,108)"}, {"x": 12, "y": 112, "label": "Azul (12,112)"}]),
-    dict(id="gs1_menu_full", cat="gs", sceneId="docs_gs_menu",
-         title="GS1 Menu — Cena Completa", badge="240×160",
-         note="Menu Psinergia completo: ícones, mini-sprites e sombras suaves das letras.",
-         box=None,
-         autoSpots=[{"x": 125, "y": 37, "label": "Fireball"}]),
-    dict(id="gs1_battle_full", cat="gs", sceneId="docs_gs_battle",
-         title="GS1 Batalha — Cena Completa", badge="240×160",
-         note="Batalha completa de Golden Sun 1 (HUD, Slimes, Garet, Isaac, árvores).",
-         box=None,
-         autoSpots=[{"x": 147, "y": 12, "label": "HP Isaac"}, {"x": 52, "y": 108, "label": "Olho Slime"}]),
-    dict(id="gs2_battle_full", cat="gs", sceneId="docs_gs2_battle",
-         title="GS2 Batalha — Cena Completa", badge="240×160",
-         note="Batalha completa de Golden Sun 2 (HUD, Wild Wolf, Felix, Jenna, Sheba).",
-         box=None,
-         autoSpots=[{"x": 147, "y": 12, "label": "HP Jenna"}, {"x": 169, "y": 23, "label": "Barra PP"}]),
+# Safe 85-char printable ASCII alphabet (RFC 1924 with '<' mapped to "'"):
+# zero '"', '\\', '<', spaces, newlines, or control chars — safe unescaped in JSON & <script>.
+B85_SAFE = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;'=>?@^_`{|}~"
+_B85_ALPH_ARR = np.frombuffer(B85_SAFE, dtype=np.uint8)
 
-    # ---- Multi-console regression & feature checks ----
-    dict(id="bats_3", cat="other", sceneId="s50_bats_1x", priority=True,
-         title="3 Morcegos — Coerência", badge="4.3 P1+P2a",
-         note="Os 3 morcegos têm a asa direita 100% coerente e a curva interna (23,14) preservada.",
-         box=None,
-         autoSpots=[{"x": 23, "y": 14, "label": "(23,14)"}, {"x": 9, "y": 8, "label": "Morcego 1"}, {"x": 37, "y": 8, "label": "Morcego 3"}]),
-    dict(id="ffta_roof_win", cat="other", sceneId="docs_ffta", priority=True,
-         title="FFTA — Telhado, Janelas & Beiral", badge="4.3",
-         note="Janelas sem efeito serpente, borda do telhado contínua e beiral half20 sem serrilhado.",
-         box=(18, 22, 132, 72),
-         autoSpots=[{"x": 114, "y": 38, "label": "Janela (114,38)"}, {"x": 39, "y": 43, "label": "Telhado (39,43)"}, {"x": 96, "y": 31, "label": "Beiral (96,31)"}]),
-    dict(id="dbz_buu_head", cat="other", sceneId="docs_dbz_title", priority=True,
-         title="DBZ — Cabeça do Buu & AA", badge="4.3 R17+R1",
-         note="R17 fecha o entalhe do Buu (163,101) e R1 WEAK 2:1 suaviza o AA diagonal (149,115).",
-         box=(128, 74, 198, 126),
-         autoSpots=[{"x": 163, "y": 101, "label": "Buu (163,101)"}, {"x": 149, "y": 115, "label": "Spot #3 AA (149,115)"}]),
-    dict(id="metroid_ridge", cat="other", sceneId="s50_gba_metroid_z", priority=True,
-         title="Metroid ZM — THIN & LONG4", badge="4.3 LONG",
-         note="Remove lasca THIN órfã (45,150) e recupera degrau 4:1 de contraste médio (96,123).",
-         box=(34, 108, 114, 158),
-         autoSpots=[{"x": 45, "y": 150, "label": "THIN órfã (45,150)"}, {"x": 96, "y": 123, "label": "LONG4 (96,123)"}]),
-    dict(id="mc_kiosk_curb", cat="other", sceneId="docs_mc_kiosk", priority=True,
-         title="Minish Cap Kiosk — Guia & Chapéu", badge="4.3 LONG3",
-         note="Chapéu do Link (P2a) e degrau 3:1 médio na guia (7,120).",
-         box=(0, 88, 64, 140),
-         autoSpots=[{"x": 7, "y": 120, "label": "Guia (7,120)"}]),
-    dict(id="mc_link", cat="other", sceneId="docs_mc_eu",
-         title="Zelda: Minish Cap — Link", badge="GBA",
-         note="Sobrancelha (Regra 10) e rosto do Link sem regressão.",
-         box=(102, 48, 142, 88),
-         autoSpots=[{"x": 122, "y": 68, "label": "Sobrancelha Link"}]),
-    dict(id="kof98_gauge", cat="other", sceneId="micro_kof98_gauge",
-         title="KOF '98 — Gauge 50% Mesh", badge="Neo Geo",
-         note="Malha 50% (Regra 46) 100% quadrada até bordas e cantos.",
-         box=None, autoSpots=[]),
-    dict(id="cv_aria_hud", cat="other", sceneId="docs_cv_aria",
-         title="Castlevania: Aria of Sorrow", badge="GBA",
-         note="Moldura dourada, barras retas e '280' suave.",
-         box=(0, 0, 112, 34), autoSpots=[{"x": 26, "y": 18, "label": "Canto (26,18)"}]),
-    dict(id="ffta_boy", cat="other", sceneId="docs_ffta", priority=True,
-         title="FFTA — Garoto & Pá (Spots #2–#6)", badge="4.3 Fix",
-         note="Lascas (162,69), azul (157,75), diagonais (155,75)/(156,78) e rampa escura (138,75) corrigidos na 4.3.",
-         box=(80, 60, 168, 130),
-         autoSpots=[{"x": 162, "y": 69, "label": "Spot #2 (162,69)"}, {"x": 157, "y": 75, "label": "Spot #3 (157,75)"}, {"x": 155, "y": 75, "label": "Spot #4 (155,75)"}, {"x": 156, "y": 78, "label": "Spot #5 (156,78)"}, {"x": 138, "y": 75, "label": "Spot #6 (138,75)"}]),
-    dict(id="tales_stone", cat="other", sceneId="docs_tales",
-         title="Tales of Phantasia — Pedras", badge="GBA",
-         note="Textura de pedras e rosto do Cless.",
-         box=(90, 56, 174, 112), autoSpots=[]),
-    dict(id="dbz_title", cat="other", sceneId="docs_dbz_title",
-         title="DBZ: Buu's Fury — Título", badge="GBA",
-         note="Cabelo e traços finos em alta densidade.",
-         box=(4, 48, 84, 108), autoSpots=[{"x": 59, "y": 89, "label": "Diag (59,89)"}]),
-    dict(id="fire_emblem", cat="other", sceneId="s50_gba_fire_emblem", priority=True,
-         title="Fire Emblem — Spots #7/#8 & Cavalo", badge="4.3 Fix",
-         note="Arco simétrico (131,57), diagonal branca fechada (134,60) e cavalo/armadura/tijolo alinhados à 4.1.",
-         box=(126, 52, 200, 112),
-         autoSpots=[{"x": 131, "y": 57, "label": "Spot #7 (131,57)"}, {"x": 134, "y": 60, "label": "Spot #8 (134,60)"}, {"x": 158, "y": 69, "label": "(158,69)"}, {"x": 153, "y": 63, "label": "(153,63)"}]),
-    dict(id="md_ps4", cat="other", sceneId="s50_md_ps4",
-         title="Phantasy Star IV — Texturas", badge="Mega Drive",
-         note="Pedras e folhagem de alta complexidade.",
-         box=(228, 4, 304, 60), autoSpots=[]),
-]
+
+def b85_encode_fast(data: bytes) -> str:
+    n = len(data)
+    if n == 0:
+        return ""
+    rem = n & 3
+    pad = (4 - rem) & 3
+    buf = data + (b"\x00" * pad) if pad else data
+    words = np.frombuffer(buf, dtype=">u4").astype(np.uint64)
+    d4 = words % 85
+    words //= 85
+    d3 = words % 85
+    words //= 85
+    d2 = words % 85
+    words //= 85
+    d1 = words % 85
+    words //= 85
+    d0 = words
+    digits = np.empty((len(words), 5), dtype=np.uint8)
+    digits[:, 0] = _B85_ALPH_ARR[d0]
+    digits[:, 1] = _B85_ALPH_ARR[d1]
+    digits[:, 2] = _B85_ALPH_ARR[d2]
+    digits[:, 3] = _B85_ALPH_ARR[d3]
+    digits[:, 4] = _B85_ALPH_ARR[d4]
+    raw = digits.tobytes()
+    if pad:
+        raw = raw[:-pad]
+    return raw.decode("ascii")
+
+
+def wrap_webp_blob(raw: bytes, encoding: str) -> str:
+    if encoding == "b64":
+        return "data:image/webp;base64," + base64.b64encode(raw).decode("ascii")
+    return "w85:" + b85_encode_fast(raw)
+
+
+def load_scene_catalog(scenes_path: Path, spots_path: Path | None = None) -> list[dict]:
+    items = json.loads(scenes_path.read_text(encoding="utf-8"))
+    if not isinstance(items, list):
+        raise ValueError(f"Expected JSON array in {scenes_path}")
+    # Normalize defaults
+    norm: list[dict] = []
+    for raw in items:
+        it = dict(raw)
+        it.setdefault("box", None)
+        it.setdefault("autoSpots", [])
+        it.setdefault("priority", False)
+        it.setdefault("badge", "")
+        it.setdefault("note", "")
+        norm.append(it)
+
+    if spots_path is not None:
+        overlay = json.loads(spots_path.read_text(encoding="utf-8"))
+        by_id = {it["id"]: it for it in norm}
+        by_sid = {it["sceneId"]: it for it in norm}
+        if isinstance(overlay, dict):
+            for key, val in overlay.items():
+                target = by_id.get(key) or by_sid.get(key)
+                if target is None:
+                    if isinstance(val, dict) and "sceneId" in val:
+                        it = dict(val)
+                        it.setdefault("id", key)
+                        it.setdefault("cat", "other")
+                        it.setdefault("title", key)
+                        it.setdefault("badge", "")
+                        it.setdefault("note", "")
+                        it.setdefault("box", None)
+                        it.setdefault("autoSpots", [])
+                        it.setdefault("priority", False)
+                        norm.append(it)
+                        by_id[it["id"]] = it
+                        by_sid[it["sceneId"]] = it
+                    continue
+                if isinstance(val, list):
+                    target["autoSpots"] = val
+                elif isinstance(val, dict):
+                    for fld in ("autoSpots", "note", "title", "badge", "priority", "cat", "box"):
+                        if fld in val:
+                            target[fld] = val[fld]
+        elif isinstance(overlay, list):
+            for entry in overlay:
+                if not isinstance(entry, dict):
+                    continue
+                target = by_id.get(entry.get("id", "")) or by_sid.get(entry.get("sceneId", ""))
+                if target is not None:
+                    target.update(entry)
+                else:
+                    it = dict(entry)
+                    it.setdefault("box", None)
+                    it.setdefault("autoSpots", [])
+                    it.setdefault("priority", False)
+                    norm.append(it)
+    return norm
 
 
 def resolve_extra_dir(extra_dir: str | None, no_extra: bool = False) -> str | None:
@@ -223,30 +202,40 @@ def shader_sources_hash(sources: list[str], salt: str = "crisp20") -> str:
     return h.hexdigest()[:12]
 
 
-def plain_sources_hash() -> str:
-    paths = [
-        TOOLS_DIR / "make-multipass.py",
-        TOOLS_DIR / "src" / "header.inc",
-        TOOLS_DIR / "src" / "bits.inc",
-        TOOLS_DIR / "src" / "point.inc",
-        TOOLS_DIR / "src" / "pass0.inc",
-        TOOLS_DIR / "src" / "resolve.inc",
-        TOOLS_DIR / "src" / "pass1.inc",
-    ]
-    return "plain_" + shader_sources_hash([p.read_text(encoding="utf-8") for p in paths if p.is_file()], "xbrz19_v2")
+def get_plain_sources_and_hash() -> tuple[list[str], str]:
+    """Generate stripped plain 4-pass xBRZ 1.9 GLSL shaders and hash ONLY their stripped output.
+
+    Because //#crisp{...//#crisp} blocks are stripped before hashing, Crisp rule edits NEVER
+    invalidate cached xBRZ 1.9 renders in ~/.cache/xbrz-crisp/xbrz19/.
+    """
+    with tempfile.TemporaryDirectory(prefix="xbrz_mp_") as td:
+        mp_dir = Path(td) / "mp"
+        subprocess.check_call([sys.executable, str(TOOLS_DIR / "make-multipass.py"), str(mp_dir)], stdout=subprocess.DEVNULL)
+        mp_glsl = mp_dir / "glsl-shaders" / "xbrz" / "shaders" / "xbrz-freescale-multipass"
+        srcs = [(mp_glsl / f"xbrz-freescale-{p}.glsl").read_text(encoding="utf-8") for p in ("point", "pass0", "resolve", "pass1")]
+    return srcs, "plain_" + shader_sources_hash(srcs, "xbrz19_v3")
 
 
-def encode_webp_uri(rgb: np.ndarray) -> str:
+def encode_webp_bytes(
+    arr: np.ndarray, mode: str, webp_cache_dir: Path | None, quality: int, method: int
+) -> bytes:
+    arr_c = np.ascontiguousarray(arr)
+    blob_path: Path | None = None
+    if webp_cache_dir is not None:
+        h = hashlib.blake2b(memoryview(arr_c), digest_size=8).hexdigest()
+        h1, w1 = arr_c.shape[:2]
+        blob_path = webp_cache_dir / f"{mode.lower()}_q{quality}m{method}_{h1}x{w1}_{h}.webp"
+        if blob_path.is_file():
+            return blob_path.read_bytes()
     buf = io.BytesIO()
-    # quality=75, method=4 is 100% lossless bit-exact, 40-60x faster than q=100/m=6, with identical/smaller bytes
-    Image.fromarray(rgb, "RGB").save(buf, format="WEBP", lossless=True, quality=75, method=4)
-    return "data:image/webp;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
-
-
-def encode_webp_rgba_uri(rgba: np.ndarray) -> str:
-    buf = io.BytesIO()
-    Image.fromarray(rgba, "RGBA").save(buf, format="WEBP", lossless=True, quality=75, method=4)
-    return "data:image/webp;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    Image.fromarray(arr_c, mode).save(buf, format="WEBP", lossless=True, quality=quality, method=method)
+    raw = buf.getvalue()
+    if blob_path is not None:
+        webp_cache_dir.mkdir(parents=True, exist_ok=True)
+        tmp = blob_path.with_name(f".{blob_path.name}.{os.getpid()}.tmp")
+        tmp.write_bytes(raw)
+        tmp.replace(blob_path)
+    return raw
 
 
 def render_crisp(gles: HeadlessGLES, progs, rgba: np.ndarray) -> np.ndarray:
@@ -259,11 +248,11 @@ def render_xbrz(gles: HeadlessGLES, progs, rgba: np.ndarray) -> np.ndarray:
 
 def _render_batch_worker(payload_args: tuple) -> dict[tuple[str, str], np.ndarray | None]:
     """Compile only needed GLSL stages (deduplicated across shader groups) and render assigned jobs."""
-    shader_groups, jobs, cache_root_str, lp_threads = payload_args
+    shader_groups, jobs, lp_threads = payload_args
     os.environ["LP_NATIVE_VECTOR_WIDTH"] = "128"
+    os.environ.setdefault("GALLIVM_PERF", "nopt")
     if lp_threads is not None:
         os.environ["LP_NUM_THREADS"] = str(lp_threads)
-    cache_root = Path(cache_root_str) if cache_root_str else None
     gles = HeadlessGLES()
     prog_by_src: dict[tuple[str, bool], int] = {}
     group_progs: dict[str, list[int]] = {}
@@ -272,7 +261,7 @@ def _render_batch_worker(payload_args: tuple) -> dict[tuple[str, str], np.ndarra
     try:
         with tempfile.TemporaryDirectory(prefix="xbrz_w_") as td:
             td_p = Path(td)
-            needed_groups = sorted({gkey for (gkey, _, _, _) in jobs})
+            needed_groups = sorted({gkey for (gkey, _, _, _, _) in jobs})
             for gkey in needed_groups:
                 srcs, param_uniform, _ = shader_groups[gkey]
                 progs = []
@@ -286,7 +275,7 @@ def _render_batch_worker(payload_args: tuple) -> dict[tuple[str, str], np.ndarra
                     progs.append(prog_by_src[pkey])
                 group_progs[gkey] = progs
 
-            for gkey, hash_key, scene_id, scene_path in jobs:
+            for gkey, hash_key, scene_id, scene_path, dest_dir_str in jobs:
                 if scene_path not in rgba_cache:
                     rgba_cache[scene_path] = np.ascontiguousarray(
                         np.array(Image.open(scene_path).convert("RGBA"), dtype=np.uint8)
@@ -297,8 +286,8 @@ def _render_batch_worker(payload_args: tuple) -> dict[tuple[str, str], np.ndarra
                     rgb = render_xbrz(gles, group_progs[gkey], rgba)
                 else:
                     rgb = render_crisp(gles, group_progs[gkey], rgba)
-                if cache_root and hash_key:
-                    cp = cache_root / hash_key / f"{scene_id}.png"
+                if dest_dir_str:
+                    cp = Path(dest_dir_str) / f"{scene_id}.png"
                     cp.parent.mkdir(parents=True, exist_ok=True)
                     tmp_cp = cp.with_name(f".{scene_id}.{os.getpid()}.tmp.png")
                     Image.fromarray(rgb, "RGB").save(tmp_cp, compress_level=1)
@@ -313,30 +302,47 @@ def _render_batch_worker(payload_args: tuple) -> dict[tuple[str, str], np.ndarra
     return results
 
 
-def validate_html_js(html_text: str) -> None:
-    if not shutil.which("node"):
-        return
-    scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", html_text, flags=re.S)
-    with tempfile.TemporaryDirectory() as td:
-        for idx, body in enumerate(scripts):
-            js_path = Path(td) / f"script_{idx}.js"
-            js_path.write_text(body, encoding="utf-8")
-            subprocess.run(["node", "--check", str(js_path)], check=True)
+def validate_html_scripts(html_text: str) -> None:
+    """Validate JSON script blocks via json.loads and JS script blocks via node --check."""
+    scripts = re.findall(r"<script([^>]*)>(.*?)</script>", html_text, flags=re.S | re.I)
+    js_blocks: list[str] = []
+    for attrs, body in scripts:
+        if re.search(r'type\s*=\s*["\']application/json["\']', attrs, flags=re.I):
+            json.loads(body)
+        else:
+            js_blocks.append(body)
+    if js_blocks and shutil.which("node"):
+        with tempfile.TemporaryDirectory() as td:
+            for idx, body in enumerate(js_blocks):
+                js_path = Path(td) / f"script_{idx}.js"
+                js_path.write_text(body, encoding="utf-8")
+                subprocess.run(["node", "--check", str(js_path)], check=True)
 
 
-def assemble_html(template_path: Path, payload: list[dict], meta: dict, out_path: Path, budget_kb: int | None = None) -> tuple[str, list[dict]]:
+def _safe_json_for_script(obj) -> str:
+    """Compact JSON safe to embed inside <script type='application/json'>."""
+    return json.dumps(obj, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
+
+
+def assemble_html(
+    template_path: Path, payload: list[dict], meta: dict, out_path: Path, budget_kb: int | None = None
+) -> tuple[str, list[dict]]:
     tpl = template_path.read_text(encoding="utf-8")
-    if PLACEHOLDER not in tpl:
-        raise RuntimeError(f"Placeholder {PLACEHOLDER!r} not found in template")
-    meta_json = json.dumps(meta, separators=(",", ":"), ensure_ascii=False)
+    if CSS_PLACEHOLDER in tpl:
+        tpl = tpl.replace(CSS_PLACEHOLDER, CSS_PATH.read_text(encoding="utf-8"), 1)
+    if JS_PLACEHOLDER in tpl:
+        tpl = tpl.replace(JS_PLACEHOLDER, JS_PATH.read_text(encoding="utf-8"), 1)
+    if DATA_PLACEHOLDER not in tpl:
+        raise RuntimeError(f"Placeholder {DATA_PLACEHOLDER!r} not found in template")
+    meta_json = _safe_json_for_script(meta)
     tpl_with_meta = tpl.replace(META_PLACEHOLDER, meta_json, 1) if META_PLACEHOLDER in tpl else tpl
-    base_bytes = len(tpl_with_meta.replace(PLACEHOLDER, "[\n\n]", 1).encode("utf-8"))
+    base_bytes = len(tpl_with_meta.replace(DATA_PLACEHOLDER, "[\n\n]", 1).encode("utf-8"))
 
     # Serialize each item ONCE for O(N) budget trimming instead of re-serializing on every drop
     entries = []
     for it in payload:
         clean = {k: v for k, v in it.items() if not k.startswith("_")}
-        js = json.dumps(clean, separators=(",", ":"))
+        js = _safe_json_for_script(clean)
         entries.append((it, js, len(js.encode("utf-8"))))
 
     total_bytes = base_bytes + sum(e[2] for e in entries) + max(0, len(entries) - 1) * 2
@@ -364,33 +370,60 @@ def assemble_html(template_path: Path, payload: list[dict], meta: dict, out_path
             print(f"  [budget] dropped {victim[0]['id']:18s} (diff={victim[0]['dpx']} px) to fit <= {budget_kb} KB")
 
     data_json = "[\n" + ",\n".join(e[1] for e in entries) + "\n]"
-    html = tpl_with_meta.replace(PLACEHOLDER, data_json, 1)
-    validate_html_js(html)
+    html = tpl_with_meta.replace(DATA_PLACEHOLDER, data_json, 1)
+    validate_html_scripts(html)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html, encoding="utf-8")
     return html, [e[0] for e in entries]
 
 
-def _encode_layer_opt(arr: np.ndarray, mask: np.ndarray, target_key: str, patch_key: str) -> tuple[str, str] | None:
+def _build_bbox_patch(
+    arr: np.ndarray, mask: np.ndarray, webp_cache_dir: Path | None, quality: int, method: int
+) -> tuple[int, int, int, int, bytes] | None:
+    ys, xs = np.where(mask)
+    if len(ys) == 0:
+        return None
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    sub_m = mask[y0:y1, x0:x1]
+    patch = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.uint8)
+    patch[sub_m, :3] = arr[y0:y1, x0:x1][sub_m]
+    patch[sub_m, 3] = 255
+    raw = encode_webp_bytes(patch, "RGBA", webp_cache_dir, quality, method)
+    return (x0, y0, x1 - x0, y1 - y0, raw)
+
+
+def _encode_layer_opt(
+    arr: np.ndarray,
+    mask: np.ndarray,
+    target_key: str,
+    patch_key: str,
+    webp_cache_dir: Path | None,
+    quality: int,
+    method: int,
+    encoding: str,
+    always_check_ratio: float = 0.12,
+) -> tuple[str, object, int] | None:
+    """Pick the strictly smallest 100% lossless representation (bbox RGBA patch vs full RGB WebP)."""
     n_diff = int(mask.sum())
     if n_diff == 0:
         return None
     area = arr.shape[0] * arr.shape[1]
-    # < 20% diff: transparent lossless WebP patch is always much smaller than full frame
-    if n_diff * 5 < area:
-        patch = np.zeros((arr.shape[0], arr.shape[1], 4), dtype=np.uint8)
-        patch[mask, :3] = arr[mask]
-        patch[mask, 3] = 255
-        return (patch_key, encode_webp_rgba_uri(patch))
-    # >= 50% diff: full RGB lossless WebP is smaller and faster than RGBA patch
-    if n_diff * 2 >= area:
-        return (target_key, encode_webp_uri(arr))
-    patch = np.zeros((arr.shape[0], arr.shape[1], 4), dtype=np.uint8)
-    patch[mask, :3] = arr[mask]
-    patch[mask, 3] = 255
-    patch_uri = encode_webp_rgba_uri(patch)
-    full_uri = encode_webp_uri(arr)
-    return (patch_key, patch_uri) if len(patch_uri) < len(full_uri) else (target_key, full_uri)
+    diff_ratio = n_diff / float(area)
+    if diff_ratio >= 0.50:
+        raw = encode_webp_bytes(arr, "RGB", webp_cache_dir, quality, method)
+        return (target_key, wrap_webp_blob(raw, encoding), len(raw))
+
+    bb = _build_bbox_patch(arr, mask, webp_cache_dir, quality, method)
+    assert bb is not None
+    x0, y0, pw, ph, patch_raw = bb
+    if diff_ratio < always_check_ratio:
+        return (patch_key, [x0, y0, pw, ph, wrap_webp_blob(patch_raw, encoding)], len(patch_raw))
+
+    full_raw = encode_webp_bytes(arr, "RGB", webp_cache_dir, quality, method)
+    if len(patch_raw) + 20 < len(full_raw):
+        return (patch_key, [x0, y0, pw, ph, wrap_webp_blob(patch_raw, encoding)], len(patch_raw))
+    return (target_key, wrap_webp_blob(full_raw, encoding), len(full_raw))
 
 
 def _encode_item_payload(spec: dict) -> dict:
@@ -399,29 +432,48 @@ def _encode_item_payload(spec: dict) -> dict:
     nc = spec["nc"]
     xc = spec["xc"]
     nxc = spec["nxc"]
+    new_orig_mask = spec["new_orig_mask"]
     diff_mask = spec["diff_mask"]
     xbrz_mask = spec["xbrz_mask"]
     next_mask = spec["next_mask"]
+    wdir = spec["webp_cache_dir"]
+    wq = spec["webp_q"]
+    wm = spec["webp_m"]
+    enc = spec["encoding"]
+
     item_obj = dict(spec["meta"])
-    item_obj["orig"] = encode_webp_uri(orig_crop)
-    item_obj["new"] = encode_webp_uri(nc)
+    orig_raw = encode_webp_bytes(orig_crop, "RGB", wdir, wq, wm)
+    item_obj["orig"] = wrap_webp_blob(orig_raw, enc)
+    raw_stats = {"orig": len(orig_raw)}
+
+    # `new` over 6x nearest-neighbor `orig` (huge ~27% lossless win on crisp scenes!)
+    res_new = _encode_layer_opt(nc, new_orig_mask, "new", "newPatch", wdir, wq, wm, enc, always_check_ratio=0.10)
+    if res_new is not None:
+        item_obj[res_new[0]] = res_new[1]
+        raw_stats[res_new[0]] = res_new[2]
+
     for arr, mask, tk, pk in (
         (oc, diff_mask, "old", "oldPatch"),
         (xc, xbrz_mask, "xbrz", "xbrzPatch"),
     ):
-        res = _encode_layer_opt(arr, mask, tk, pk)
+        res = _encode_layer_opt(arr, mask, tk, pk, wdir, wq, wm, enc, always_check_ratio=0.18)
         if res is not None:
             item_obj[res[0]] = res[1]
+            raw_stats[res[0]] = res[2]
+
     if nxc is not None and next_mask is not None:
-        res = _encode_layer_opt(nxc, next_mask, "next", "nextPatch")
+        res = _encode_layer_opt(nxc, next_mask, "next", "nextPatch", wdir, wq, wm, enc, always_check_ratio=0.18)
         if res is not None:
             item_obj[res[0]] = res[1]
+            raw_stats[res[0]] = res[2]
+
+    item_obj["_rawBytes"] = raw_stats
     return item_obj
 
 
 def main() -> None:
     t_start = time.perf_counter()
-    ap = argparse.ArgumentParser(description="Build offline Studio v4 HTML comparator.")
+    ap = argparse.ArgumentParser(description="Build offline Studio v5 HTML comparator.")
     ap.add_argument("--baseline-ref", default="HEAD", help="Git ref for 'Antes' baseline shaders (default: HEAD)")
     ap.add_argument("--baseline-dir", default=None, help="Optional directory of cached 6x baseline PNGs (<sceneId>.png)")
     ap.add_argument("--baseline-label", default=None, help="Short label for baseline layer (default: baseline-ref or 'Antes')")
@@ -430,38 +482,33 @@ def main() -> None:
     ap.add_argument("--cand2-dir", default=None, help="Optional directory of cached 6x PNGs for second candidate (<sceneId>.png)")
     ap.add_argument("--cand2-label", default=None, help="Short label for optional second candidate layer (e.g. '4.3')")
     ap.add_argument("--title", default=None, help="Custom page & header title")
+    ap.add_argument("--scenes-file", default=str(DEFAULT_SCENES_PATH), help="Declarative JSON catalog of curated scenes (default: tools/studio/scenes.json)")
+    ap.add_argument("--spots-file", default=None, help="Optional JSON overlay for round-specific autoSpots / notes")
     ap.add_argument("--extra-dir", default=None, help="Optional directory of extra native 1x PNG scenes (auto-uses ~/.cache/xbrz-crisp/suite50 if present)")
     ap.add_argument("--extra-scene", action="append", default=[], help="Optional extra single 1x PNG scene path (registered as s50_<stem>)")
     ap.add_argument("--no-extra", action="store_true", help="Disable auto-discovery of extra suite50 scenes")
     ap.add_argument("--cache-dir", default=str(REPO_ROOT / "build" / "cache"), help="Content-addressed 6x PNG render cache directory ('' to disable)")
+    ap.add_argument("--xbrz-cache-dir", default=str(DEFAULT_XBRZ_CACHE_DIR), help="Persistent cache dir for Plain xBRZ 1.9 renders (default: ~/.cache/xbrz-crisp/xbrz19)")
+    ap.add_argument("--warm-xbrz", action="store_true", help="Pre-render and permanently cache Plain xBRZ 1.9 for all discovered scenes, then exit")
+    ap.add_argument("--fast-webp", action="store_true", help="Use fast lossless WebP (q=0, m=0) for rapid previews")
+    ap.add_argument("--encoding", choices=("b85", "b64"), default="b85", help="Embedded WebP text encoding: b85 (default, smaller) or b64 (data URIs)")
     ap.add_argument("--template", default=str(TEMPLATE_PATH), help="Path to studio_template.html")
     ap.add_argument("--data-out", default=None, help="Optional path to save raw JSON data payload")
-    ap.add_argument("--preset", choices=("compact", "desktop", "full"), default=None, help="Shortcut presets: desktop (--only-diffs --compact --desktop-budget 900), compact, full")
+    ap.add_argument("--preset", choices=("compact", "desktop", "full"), default=None, help="Shortcut presets: desktop (--only-diffs), compact, full")
     ap.add_argument("--only-diffs", action="store_true", help="Hide 0-px items and replace with other scenes that have diffs")
     ap.add_argument("--auto-fill", type=int, default=4, help="Max extra diff-bearing scenes to auto-add with --only-diffs (default: 4)")
-    ap.add_argument("--compact", action="store_true", default=True, help="Keep HTML compact by focusing full-screen scenes onto 100x80 diff crops (default: on)")
-    ap.add_argument("--full-frames", action="store_true", help="Keep full 240x160 full-screen scenes instead of 100x80 diff crops")
-    ap.add_argument("--desktop-budget", type=int, default=None, help="Enforce max output HTML size in KB (e.g. 900 for Desktop App preview)")
-    ap.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 2), help="Parallel worker count for uncached renders & WebP encoding")
+    ap.add_argument("--compact", action="store_true", default=False, help="Legacy flag (kept for CLI compatibility; full scenes are always used)")
+    ap.add_argument("--full-frames", action="store_true", default=True, help="Keep full native scenes without cropping (default: on)")
+    ap.add_argument("--desktop-budget", type=int, default=None, help="Enforce max output HTML size in KB")
+    ap.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 2), help="Parallel worker count for PNG loading & WebP encoding")
     ap.add_argument("--out", default=str(REPO_ROOT / "build/xbrz_crisp_studio.html"), help="Output HTML path")
     args = ap.parse_args()
 
     workers = max(1, int(args.workers))
-    skip_full_dups = False
     if args.preset == "desktop":
         args.only_diffs = True
-        args.compact = True
-        skip_full_dups = True
-        if args.desktop_budget is None:
-            args.desktop_budget = 900
-    elif args.preset == "full":
-        args.full_frames = True
-    elif args.preset == "compact":
-        args.compact = True
-
-    if args.full_frames:
-        args.compact = False
-        skip_full_dups = False
+    args.compact = False
+    args.full_frames = True
 
     extra_dir = resolve_extra_dir(args.extra_dir, no_extra=args.no_extra)
     scenes = discover_scenes(extra_dir)
@@ -470,17 +517,49 @@ def main() -> None:
         if ep_p.is_file():
             scenes["s50_" + ep_p.stem] = ep_p
 
-    active_items = [it for it in DEFAULT_ITEMS if it["sceneId"] in scenes]
-    if skip_full_dups:
-        cropped_scenes = {it["sceneId"] for it in active_items if not it["id"].endswith("_full")}
-        active_items = [
-            it for it in active_items
-            if not (it["id"].endswith("_full") and it["sceneId"] in cropped_scenes)
+    cache_root = Path(args.cache_dir) if args.cache_dir else None
+    xbrz_cache_root = Path(args.xbrz_cache_dir) if args.xbrz_cache_dir else cache_root
+    webp_cache_dir = (cache_root / "webp") if cache_root else None
+    webp_q = 0 if args.fast_webp else 75
+    webp_m = 0 if args.fast_webp else 4
+
+    plain_srcs, p_hash = get_plain_sources_and_hash()
+    xbrz_dir = (xbrz_cache_root / p_hash) if xbrz_cache_root else None
+
+    xbrzcpp_memo: dict[str, Path | None] = {}
+
+    def has_xbrzcpp(scene_id: str) -> Path | None:
+        if scene_id in xbrzcpp_memo:
+            return xbrzcpp_memo[scene_id]
+        src_p = scenes[scene_id]
+        res: Path | None = None
+        if src_p.name.endswith("-original.png"):
+            cpp_p = src_p.with_name(src_p.name.replace("-original.png", "-xbrzcpp.png"))
+            if cpp_p.is_file():
+                with Image.open(src_p) as s_im, Image.open(cpp_p) as c_im:
+                    if c_im.size == (s_im.size[0] * 6, s_im.size[1] * 6):
+                        res = cpp_p
+        xbrzcpp_memo[scene_id] = res
+        return res
+
+    if args.warm_xbrz:
+        assert xbrz_dir is not None
+        xbrz_dir.mkdir(parents=True, exist_ok=True)
+        jobs = [
+            ("plain", p_hash, sid, str(sp), str(xbrz_dir))
+            for sid, sp in sorted(scenes.items())
+            if has_xbrzcpp(sid) is None and not (xbrz_dir / f"{sid}.png").is_file()
         ]
+        if jobs:
+            _render_batch_worker(({"plain": (plain_srcs, True, "xbrz")}, jobs, None))
+        dt = time.perf_counter() - t_start
+        print(f"[studio warm-xbrz] Cached {len(jobs)} new Plain xBRZ 1.9 renders ({len(scenes)} total scenes) in {xbrz_dir} ({dt:.2f}s)")
+        return
+
+    catalog = load_scene_catalog(Path(args.scenes_file), Path(args.spots_file) if args.spots_file else None)
+    active_items = [it for it in catalog if it["sceneId"] in scenes]
     if not active_items:
         raise RuntimeError("No matching scenes found.")
-
-    cache_root = Path(args.cache_dir) if args.cache_dir else None
 
     new_srcs = [(REPO_ROOT / rel).read_text(encoding="utf-8") for rel in SHADER_REL_PATHS]
     new_hash = shader_sources_hash(new_srcs, "crisp20")
@@ -502,87 +581,82 @@ def main() -> None:
         next_srcs = [(c2_root / rel).read_text(encoding="utf-8") for rel in SHADER_REL_PATHS]
         next_hash = shader_sources_hash(next_srcs, "crisp20")
 
-    p_hash = plain_sources_hash()
-    plain_srcs_cache: list[str] | None = None
-
-    def get_plain_srcs() -> list[str]:
-        nonlocal plain_srcs_cache
-        if plain_srcs_cache is None:
-            with tempfile.TemporaryDirectory(prefix="xbrz_mp_") as td:
-                mp_dir = Path(td) / "mp"
-                subprocess.check_call([sys.executable, str(TOOLS_DIR / "make-multipass.py"), str(mp_dir)], stdout=subprocess.DEVNULL)
-                mp_glsl = mp_dir / "glsl-shaders" / "xbrz" / "shaders" / "xbrz-freescale-multipass"
-                plain_srcs_cache = [(mp_glsl / f"xbrz-freescale-{p}.glsl").read_text(encoding="utf-8") for p in ("point", "pass0", "resolve", "pass1")]
-        return plain_srcs_cache
-
-    def has_xbrzcpp(scene_id: str) -> Path | None:
-        src_p = scenes[scene_id]
-        if src_p.name.endswith("-original.png"):
-            cpp_p = src_p.with_name(src_p.name.replace("-original.png", "-xbrzcpp.png"))
-            if cpp_p.is_file():
-                with Image.open(src_p) as s_im, Image.open(cpp_p) as c_im:
-                    if c_im.size == (s_im.size[0] * 6, s_im.size[1] * 6):
-                        return cpp_p
-        return None
+    def cache_path_for(hash_key: str, scene_id: str) -> Path | None:
+        if hash_key == p_hash:
+            return (xbrz_dir / f"{scene_id}.png") if xbrz_dir else None
+        return (cache_root / hash_key / f"{scene_id}.png") if cache_root else None
 
     def is_cached(hash_key: str | None, scene_id: str) -> bool:
-        return bool(cache_root and hash_key and (cache_root / hash_key / f"{scene_id}.png").is_file())
+        if not hash_key:
+            return False
+        cp = cache_path_for(hash_key, scene_id)
+        return bool(cp and cp.is_file())
 
     mem_renders: dict[tuple[str, str], np.ndarray] = {}
 
     def prefetch_renders(scene_ids: list[str], need_xbrz: bool) -> None:
-        """Batch-render all cache misses in parallel across worker processes (zero GLES init on cache hit)."""
-        jobs: list[tuple[str, str, str, str]] = []
-        shader_groups: dict[str, tuple[list[str], bool, str]] = {}
-        seen_jobs: set[tuple[str, str]] = set()
+        """Render all cache misses (reusing lab.py 1x pass cache + permanent xbrz19 cache)."""
+        if not scene_ids:
+            return
+        sub_scenes = {sid: scenes[sid] for sid in scene_ids}
 
-        def enqueue(gkey: str, hash_key: str, sid: str, srcs_fn, param_uniform: bool, mode: str) -> None:
-            if (hash_key, sid) in seen_jobs or (hash_key, sid) in mem_renders or is_cached(hash_key, sid):
-                return
-            seen_jobs.add((hash_key, sid))
-            if gkey not in shader_groups:
-                shader_groups[gkey] = (srcs_fn(), param_uniform, mode)
-            jobs.append((gkey, hash_key, sid, str(scenes[sid])))
-
-        for sid in scene_ids:
-            enqueue("new", new_hash, sid, lambda: new_srcs, False, "crisp")
+        if cache_root is not None:
+            old_link = None
             if not args.baseline_dir and old_srcs is not None and old_hash is not None:
-                enqueue("old", old_hash, sid, lambda: old_srcs, False, "crisp")
+                _, old_pdirs, _ = lab.ensure_cached_passes(args.baseline_ref, sub_scenes, cache_root=cache_root, srcs=old_srcs)
+                _, old_cdir = lab.ensure_cached_renders(
+                    args.baseline_ref, sub_scenes, workers=1, cache_root=cache_root, srcs=old_srcs, pdirs=old_pdirs,
+                )
+                old_link = (old_srcs, old_pdirs, old_cdir)
+            _, new_pdirs, _ = lab.ensure_cached_passes(None, sub_scenes, cache_root=cache_root, srcs=new_srcs)
+            lab.ensure_cached_renders(
+                None, sub_scenes, workers=1, cache_root=cache_root, srcs=new_srcs, pdirs=new_pdirs, ref_link=old_link,
+            )
             if args.cand2_shaders_root and next_srcs is not None and next_hash is not None:
-                enqueue("next", next_hash, sid, lambda: next_srcs, False, "crisp")
-            if need_xbrz and has_xbrzcpp(sid) is None:
-                enqueue("plain", p_hash, sid, get_plain_srcs, True, "xbrz")
-
-        if not jobs:
-            pass
+                _, nxt_pdirs, _ = lab.ensure_cached_passes(None, sub_scenes, cache_root=cache_root, srcs=next_srcs)
+                lab.ensure_cached_renders(
+                    None, sub_scenes, workers=1, cache_root=cache_root, srcs=next_srcs, pdirs=nxt_pdirs, ref_link=old_link,
+                )
+            if need_xbrz:
+                plain_jobs = [
+                    ("plain", p_hash, sid, str(scenes[sid]), str(xbrz_dir) if xbrz_dir else "")
+                    for sid in scene_ids
+                    if has_xbrzcpp(sid) is None and (p_hash, sid) not in mem_renders and not is_cached(p_hash, sid)
+                ]
+                if plain_jobs:
+                    res = _render_batch_worker(({"plain": (plain_srcs, True, "xbrz")}, plain_jobs, None))
+                    for k, v in res.items():
+                        if v is not None:
+                            mem_renders[k] = v
         else:
-            cache_str = str(cache_root) if cache_root else None
-            by_group: dict[str, list[tuple[str, str, str, str]]] = {}
-            for jb in jobs:
-                by_group.setdefault(jb[0], []).append(jb)
-            # When only 1 shader group misses, run 1 process with llvmpipe's native multi-threading
-            # (compiles each shader stage ONCE and uses all CPU cores cleanly).
-            # When >=2 groups miss, bin-pack whole shader groups across worker processes with LP_NUM_THREADS=1
-            # so each shader group is compiled only ONCE and processes don't oversubscribe CPU cores.
-            if workers <= 1 or len(by_group) == 1:
-                res = _render_batch_worker((shader_groups, jobs, cache_str, None))
+            jobs: list[tuple[str, str, str, str, str]] = []
+            shader_groups: dict[str, tuple[list[str], bool, str]] = {}
+            seen_jobs: set[tuple[str, str]] = set()
+
+            def enqueue(gkey: str, hash_key: str, sid: str, srcs: list[str], param_uniform: bool, mode: str, dest: str = "") -> None:
+                if (hash_key, sid) in seen_jobs or (hash_key, sid) in mem_renders or is_cached(hash_key, sid):
+                    return
+                seen_jobs.add((hash_key, sid))
+                if gkey not in shader_groups:
+                    shader_groups[gkey] = (srcs, param_uniform, mode)
+                jobs.append((gkey, hash_key, sid, str(scenes[sid]), dest))
+
+            for sid in scene_ids:
+                enqueue("new", new_hash, sid, new_srcs, True, "crisp")
+                if not args.baseline_dir and old_srcs is not None and old_hash is not None:
+                    enqueue("old", old_hash, sid, old_srcs, True, "crisp")
+                if args.cand2_shaders_root and next_srcs is not None and next_hash is not None:
+                    enqueue("next", next_hash, sid, next_srcs, True, "crisp")
+                if need_xbrz and has_xbrzcpp(sid) is None:
+                    enqueue("plain", p_hash, sid, plain_srcs, True, "xbrz", str(xbrz_dir) if xbrz_dir else "")
+            if jobs:
+                res = _render_batch_worker((shader_groups, jobs, None))
                 for k, v in res.items():
                     if v is not None:
                         mem_renders[k] = v
-            else:
-                n_proc = min(workers, len(by_group))
-                shards: list[list[tuple[str, str, str, str]]] = [[] for _ in range(n_proc)]
-                for grp_jobs in sorted(by_group.values(), key=len, reverse=True):
-                    target = min(range(n_proc), key=lambda idx: len(shards[idx]))
-                    shards[target].extend(grp_jobs)
-                with ProcessPoolExecutor(max_workers=n_proc) as ex:
-                    for res in ex.map(_render_batch_worker, [(shader_groups, sh, cache_str, 1) for sh in shards]):
-                        for k, v in res.items():
-                            if v is not None:
-                                mem_renders[k] = v
 
-        # Parallel-decode all needed cached PNGs from disk across threads (zlib/PIL releases the GIL)
-        if cache_root and workers > 1:
+        # Parallel-decode all needed cached PNGs from disk across threads (PIL/zlib releases GIL)
+        if workers > 1:
             to_load: list[tuple[str, str, Path]] = []
             seen_load: set[tuple[str, str]] = set()
             for sid in scene_ids:
@@ -595,8 +669,8 @@ def main() -> None:
                     keys.append(p_hash)
                 for hk in keys:
                     if (hk, sid) not in mem_renders and (hk, sid) not in seen_load:
-                        cp = cache_root / hk / f"{sid}.png"
-                        if cp.is_file():
+                        cp = cache_path_for(hk, sid)
+                        if cp and cp.is_file():
                             seen_load.add((hk, sid))
                             to_load.append((hk, sid, cp))
             if to_load:
@@ -610,8 +684,9 @@ def main() -> None:
     def load_cached(hash_key: str, scene_id: str) -> np.ndarray:
         if (hash_key, scene_id) in mem_renders:
             return mem_renders[(hash_key, scene_id)]
-        assert cache_root is not None
-        return np.array(Image.open(cache_root / hash_key / f"{scene_id}.png").convert("RGB"), dtype=np.uint8)
+        cp = cache_path_for(hash_key, scene_id)
+        assert cp is not None
+        return np.array(Image.open(cp).convert("RGB"), dtype=np.uint8)
 
     orig_cache: dict[str, np.ndarray] = {}
     scene_renders: dict[str, tuple[np.ndarray, np.ndarray | None, np.ndarray, np.ndarray, np.ndarray | None]] = {}
@@ -671,23 +746,7 @@ def main() -> None:
         h1, w1 = orig.shape[:2]
         badge = it["badge"]
         if it["box"] is None:
-            if args.compact and w1 * h1 > 100 * 80:
-                dm_all = np.any(old_c != new_c, axis=2)
-                if next_c is not None:
-                    dm_all = dm_all | np.any(new_c != next_c, axis=2)
-                ys, xs = np.where(dm_all)
-                if len(xs) > 0:
-                    cx = int(np.median(xs) // 6)
-                    cy = int(np.median(ys) // 6)
-                    cw, ch = min(100, w1), min(80, h1)
-                    x0 = max(0, min(w1 - cw, cx - cw // 2))
-                    y0 = max(0, min(h1 - ch, cy - ch // 2))
-                    x1, y1 = x0 + cw, y0 + ch
-                    badge = f"{cw}×{ch}"
-                else:
-                    x0, y0, x1, y1 = 0, 0, w1, h1
-            else:
-                x0, y0, x1, y1 = 0, 0, w1, h1
+            x0, y0, x1, y1 = 0, 0, w1, h1
         else:
             x0, y0, x1, y1 = max(0, it["box"][0]), max(0, it["box"][1]), min(w1, it["box"][2]), min(h1, it["box"][3])
 
@@ -709,11 +768,17 @@ def main() -> None:
 
         xbrz_mask = np.any(xc != nc, axis=2)
         orig_crop = orig[y0:y1, x0:x1]
-        orig6 = np.repeat(np.repeat(orig_crop, 6, axis=0), 6, axis=1)
+        ch1, cw1 = orig_crop.shape[:2]
+        # Zero-copy broadcast comparison vs 6x nearest-neighbor `orig` (no 6x RGB array alloc!)
+        new_orig_mask = np.any(
+            nc.reshape(ch1, 6, cw1, 6, 3) != orig_crop[:, None, :, None, :],
+            axis=4,
+        ).reshape(ch1 * 6, cw1 * 6)
+
         dpx_pairs = {
             "old_new": dpx,
             "xbrz_new": int(xbrz_mask.sum()),
-            "orig_new": int(np.any(orig6 != nc, axis=2).sum()),
+            "orig_new": int(new_orig_mask.sum()),
         }
         if nxc is not None and next_mask is not None:
             dpx_pairs["new_next"] = dpx_next
@@ -721,16 +786,21 @@ def main() -> None:
             dpx_pairs["xbrz_next"] = int(np.any(xc != nxc, axis=2).sum())
         spots = [s for s in it["autoSpots"] if x0 <= s["x"] < x1 and y0 <= s["y"] < y1]
         extra_str = f" next={dpx_next:4d} px" if next_c is not None else ""
-        print(f"  [{it['cat']:5s}] {it['id']:18s} ({x1-x0:3d}x{y1-y0:3d}) diff={dpx:5d} px{extra_str}")
+        print(f"  [{it['cat']:5s}] {it['id']:18s} ({cw1:3d}x{ch1:3d}) diff={dpx:5d} px{extra_str}")
         return {
             "orig_crop": orig_crop,
             "oc": oc,
             "nc": nc,
             "xc": xc,
             "nxc": nxc,
+            "new_orig_mask": new_orig_mask,
             "diff_mask": diff_mask,
             "xbrz_mask": xbrz_mask,
             "next_mask": next_mask,
+            "webp_cache_dir": webp_cache_dir,
+            "webp_q": webp_q,
+            "webp_m": webp_m,
+            "encoding": args.encoding,
             "meta": {
                 "id": it["id"],
                 "cat": it["cat"],
@@ -740,8 +810,8 @@ def main() -> None:
                 "note": it["note"],
                 "ox": x0,
                 "oy": y0,
-                "w1": x1 - x0,
-                "h1": y1 - y0,
+                "w1": cw1,
+                "h1": ch1,
                 "dpx": dpx,
                 "dpxPairs": dpx_pairs,
                 "autoSpots": spots,
@@ -757,6 +827,47 @@ def main() -> None:
 
     if args.only_diffs and args.auto_fill > 0:
         remaining_sids = [sid for sid in sorted(scenes.keys()) if sid not in shown_scenes]
+        # Fast 1x pass-cache pre-filter AND 1x tile-count pre-ranking:
+        # skips loading 50+ giant 6x PNGs for low-diff/unchanged scenes!
+        if (
+            cache_root is not None
+            and not args.baseline_dir
+            and not args.cand2_dir
+            and old_srcs is not None
+            and new_srcs[-1] == old_srcs[-1]
+            and (next_srcs is None or next_srcs[-1] == new_srcs[-1])
+        ):
+            rem_map = {sid: scenes[sid] for sid in remaining_sids}
+            o_h, o_pdirs, _ = lab.ensure_cached_passes(args.baseline_ref, rem_map, cache_root=cache_root, srcs=old_srcs)
+            n_h, n_pdirs, _ = lab.ensure_cached_passes(None, rem_map, cache_root=cache_root, srcs=new_srcs)
+            nx_pdirs = None
+            nx_h = None
+            if next_srcs is not None:
+                nx_h, nx_pdirs, _ = lab.ensure_cached_passes(None, rem_map, cache_root=cache_root, srcs=next_srcs)
+            scored_sids: list[tuple[int, str]] = []
+            for sid in remaining_sids:
+                tmask = None
+                if o_h[0] != n_h[0]:
+                    dm = np.any(np.load(o_pdirs[0] / f"{sid}.npy") != np.load(n_pdirs[0] / f"{sid}.npy"), axis=2)
+                    tmask = dm if tmask is None else (tmask | dm)
+                if o_h[3] != n_h[3]:
+                    dm = np.any(np.load(o_pdirs[3] / f"{sid}.npy") != np.load(n_pdirs[3] / f"{sid}.npy"), axis=2)
+                    tmask = dm if tmask is None else (tmask | dm)
+                if nx_pdirs is not None and nx_h is not None:
+                    if nx_h[0] != n_h[0]:
+                        dm = np.any(np.load(nx_pdirs[0] / f"{sid}.npy") != np.load(n_pdirs[0] / f"{sid}.npy"), axis=2)
+                        tmask = dm if tmask is None else (tmask | dm)
+                    if nx_h[3] != n_h[3]:
+                        dm = np.any(np.load(nx_pdirs[3] / f"{sid}.npy") != np.load(n_pdirs[3] / f"{sid}.npy"), axis=2)
+                        tmask = dm if tmask is None else (tmask | dm)
+                ntiles = int(tmask.sum()) if tmask is not None else 0
+                if ntiles > 0:
+                    scored_sids.append((ntiles, sid))
+            scored_sids.sort(key=lambda t: (-t[0], t[1]))
+            # Keep generous top shortlist (2x auto_fill + 4) so exact 6x pixel sort is accurate
+            shortlist_n = max(args.auto_fill * 2 + 4, 8)
+            remaining_sids = [sid for _, sid in scored_sids[:shortlist_n]]
+
         prefetch_renders(remaining_sids, need_xbrz=False)
         extra_cands = []
         for sid in remaining_sids:
@@ -769,25 +880,14 @@ def main() -> None:
             h1, w1 = orig.shape[:2]
             diff1 = diff6.reshape(h1, 6, w1, 6).any(axis=(1, 3))
             ys, xs = np.where(diff1)
-            best_x, best_y, best_cnt = int(xs[0]), int(ys[0]), -1
-            for tx, ty in zip(xs.tolist(), ys.tolist()):
-                cnt = int(((np.abs(xs - tx) <= 40) & (np.abs(ys - ty) <= 30)).sum())
-                if cnt > best_cnt:
-                    best_cnt, best_x, best_y = cnt, tx, ty
-            half_w, half_h = min(40, w1 // 2), min(30, h1 // 2)
-            x0 = max(0, min(w1 - 2 * half_w, best_x - half_w))
-            y0 = max(0, min(h1 - 2 * half_h, best_y - half_h))
-            x1 = min(w1, x0 + max(2 * half_w, min(w1, 80)))
-            y1 = min(h1, y0 + max(2 * half_h, min(h1, 60)))
-            box_dpx = int(diff6[y0 * 6 : y1 * 6, x0 * 6 : x1 * 6].sum())
-            in_box = [(int(tx), int(ty)) for tx, ty in zip(xs.tolist(), ys.tolist()) if x0 <= tx < x1 and y0 <= ty < y1]
+            box_dpx = int(diff6.sum())
             auto_spots = []
-            for tx, ty in in_box:
-                if all(abs(tx - s["x"]) + abs(ty - s["y"]) > 8 for s in auto_spots):
-                    auto_spots.append({"x": tx, "y": ty, "label": f"Diff ({tx},{ty})"})
-                    if len(auto_spots) >= 3:
+            for tx, ty in zip(xs.tolist(), ys.tolist()):
+                if all(abs(tx - s["x"]) + abs(ty - s["y"]) > 12 for s in auto_spots):
+                    auto_spots.append({"x": int(tx), "y": int(ty), "label": f"Diff ({tx},{ty})"})
+                    if len(auto_spots) >= 4:
                         break
-            extra_cands.append((box_dpx, sid, (x0, y0, x1, y1), auto_spots))
+            extra_cands.append((box_dpx, sid, None, auto_spots))
 
         extra_cands.sort(key=lambda t: (-t[0], t[1]))
         chosen_auto = extra_cands[: args.auto_fill]
@@ -802,7 +902,7 @@ def main() -> None:
                     sceneId=sid,
                     title=pretty,
                     badge="Auto Diff",
-                    note=f"Recorte automático focado na maior concentração de diffs em {sid}.",
+                    note=f"Cena completa com diffs detectados em {sid}.",
                     box=box,
                     autoSpots=auto_spots,
                 ))
@@ -812,7 +912,7 @@ def main() -> None:
 
     t_render_done = time.perf_counter()
 
-    # Parallel lossless WebP encoding (libwebp C extension releases the GIL)
+    # Parallel lossless WebP + Base85/64 encoding (libwebp & numpy release the GIL)
     if workers > 1 and len(encode_specs) > 1:
         with ThreadPoolExecutor(max_workers=workers) as ex:
             payload = list(ex.map(_encode_item_payload, encode_specs))
@@ -845,13 +945,23 @@ def main() -> None:
     _, kept = assemble_html(Path(args.template), payload, meta, out_path, budget_kb=args.desktop_budget)
     if args.data_out:
         clean_kept = [{k: v for k, v in it.items() if not k.startswith("_")} for it in kept]
-        data_json = "[\n" + ",\n".join(json.dumps(it, separators=(",", ":")) for it in clean_kept) + "\n]"
+        data_json = "[\n" + ",\n".join(json.dumps(it, separators=(",", ":"), ensure_ascii=False) for it in clean_kept) + "\n]"
         Path(args.data_out).write_text(data_json, encoding="utf-8")
+
+    # Compact per-layer raw WebP summary
+    raw_totals: dict[str, int] = {}
+    for it in kept:
+        for k, v in it.get("_rawBytes", {}).items():
+            raw_totals[k] = raw_totals.get(k, 0) + v
+    layer_summary = " ".join(f"{k}={v/1024:.0f}K" for k, v in sorted(raw_totals.items()))
     t_end = time.perf_counter()
+    size_kb = out_path.stat().st_size / 1024
     print(
-        f"Wrote {out_path} ({out_path.stat().st_size / 1024:.1f} KB, {len(kept)} items) — node --check OK! "
+        f"Wrote {out_path} ({size_kb:.1f} KB / {size_kb/1024:.2f} MiB, {len(kept)} items, enc={args.encoding}) — node --check OK! "
         f"[render/load {t_render_done - t_render_start:.2f}s | webp {t_encode_done - t_render_done:.2f}s | total {t_end - t_start:.2f}s]"
     )
+    if layer_summary:
+        print(f"  [raw webp] {layer_summary}")
 
 
 if __name__ == "__main__":

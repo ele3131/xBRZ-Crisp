@@ -641,12 +641,60 @@ void main()
 
     // ---- 2. Diagonal limit: a blocked corner is cut only where it continues a cut ----
     vec4 chain = vec4(max(aA.x, aB.x), max(aC.y, aD.y), max(aA.z, aB.z), max(aC.w, aD.w));
+//#crisp{
+    if (XBRZ_MINC > 0.0)
+    {
+      // A blocked 45-deg cut must not chain off a diagonal neighbor's 2:1 cut whose short edge
+      // faces the shared cardinal neighbor when that diagonal neighbor belongs to the shared
+      // cardinal's region (< 45) rather than E's region (>= 60).
+      vec4 b45 = blocked * isLine45(info);
+      vec4 oppCut = cutNoWeak(vec4(iA.z, iC.w, iI.x, iG.y));
+      vec4 farA = vec4(FLAG(iC.x, BIT_SHALLOW), FLAG(iI.y, BIT_SHALLOW), FLAG(iG.z, BIT_SHALLOW), FLAG(iA.w, BIT_SHALLOW));
+      vec4 farB = vec4(FLAG(iG.x, BIT_STEEP),   FLAG(iA.y, BIT_STEEP),   FLAG(iC.z, BIT_STEEP),   FLAG(iI.w, BIT_STEEP));
+      vec4 a1 = vec4(aA.x, aC.y, aB.z, aD.w);
+      vec4 a2 = vec4(aB.x, aD.y, aA.z, aC.w);
+      vec4 ln1 = vec4(FLAG(iC.x, BIT_LINE), FLAG(iI.y, BIT_LINE), FLAG(iG.z, BIT_LINE), FLAG(iA.w, BIT_LINE));
+      vec4 ln2 = vec4(FLAG(iG.x, BIT_LINE), FLAG(iA.y, BIT_LINE), FLAG(iC.z, BIT_LINE), FLAG(iI.w, BIT_LINE));
+      a1 *= mix(vec4(1.0), max(ln1, oppCut), b45);
+      a2 *= mix(vec4(1.0), max(ln2, oppCut), b45);
+      chain = mix(chain, max(a1, a2), b45);
+      vec4 chSafe = max(a1 * (1.0 - farA), a2 * (1.0 - farB));
+      vec4 chFarOnly = b45 * chain * (1.0 - chSafe);
+      if (dot(chFarOnly, vec4(1.0)) > 0.5)
+      {
+        if (!haveE) { cachedE = toYCbCr(P(0., 0.)); haveE = true; }
+        if (!haveDiagPix)
+        {
+          cachedA = toYCbCr(P(-1., -1.)); cachedC = toYCbCr(P( 1., -1.));
+          cachedG = toYCbCr(P(-1.,  1.)); cachedI = toYCbCr(P( 1.,  1.));
+          haveDiagPix = true;
+        }
+        if (!haveCardPix)
+        {
+          cBpix = toYCbCr(P( 0., -1.)); cDpix = toYCbCr(P(-1.,  0.));
+          cFpix = toYCbCr(P( 1.,  0.)); cHpix = toYCbCr(P( 0.,  1.));
+          haveCardPix = true;
+        }
+        float sEC = float(withinY255(cachedE, cachedC, 60.0));
+        float sEG = float(withinY255(cachedE, cachedG, 60.0));
+        float sEI = float(withinY255(cachedE, cachedI, 60.0));
+        float sEA = float(withinY255(cachedE, cachedA, 60.0));
+        vec4 s1 = vec4(sEC, sEI, sEG, sEA);
+        vec4 s2 = vec4(sEG, sEA, sEC, sEI);
+        vec4 sameCard1 = vec4(float(withinY255(cBpix, cachedC, 45.0)), float(withinY255(cFpix, cachedI, 45.0)),
+                              float(withinY255(cHpix, cachedG, 45.0)), float(withinY255(cDpix, cachedA, 45.0)));
+        vec4 sameCard2 = vec4(float(withinY255(cDpix, cachedG, 45.0)), float(withinY255(cBpix, cachedA, 45.0)),
+                              float(withinY255(cFpix, cachedC, 45.0)), float(withinY255(cHpix, cachedI, 45.0)));
+        vec4 okFar = max(a1 * farA * max(s1, 1.0 - sameCard1), a2 * farB * max(s2, 1.0 - sameCard2));
+        chain = mix(chain, max(chSafe, okFar), chFarOnly);
+      }
+    }
+//#crisp}
     vec4 lineB = blocked * FLAG(info, 4.0) * vec4(greaterThan(blendResult, vec4(0.0))) * (1.0 - chain);
     vec4 meet = vec4(0.0);
     if (dot(lineB, vec4(1.0)) > 0.0)
     {
-      cachedE = toYCbCr(P(0., 0.));
-      haveE = true;
+      if (!haveE) { cachedE = toYCbCr(P(0., 0.)); haveE = true; }
 //#plain       iD = INFO_AT(-1.0, 0.0);
 //#plain       iF = INFO_AT( 1.0, 0.0);
 //#plain       iB = INFO_AT( 0.0,-1.0);
@@ -654,11 +702,16 @@ void main()
 //#plain       haveCardInfo = true;
       vec4 sec2 = FLAG(info, 8.0);
       vec4 nO = vec4(mix(iD.z, iB.z, sec2.x), mix(iB.w, iF.w, sec2.y), mix(iF.x, iH.x, sec2.z), mix(iH.y, iD.y, sec2.w));
-      vec3 mA = toYCbCr(P(-1., -1.)), mC = toYCbCr(P( 1., -1.));
-      vec3 mG = toYCbCr(P(-1.,  1.)), mI = toYCbCr(P( 1.,  1.));
+//#plain       vec3 mA = toYCbCr(P(-1., -1.)), mC = toYCbCr(P( 1., -1.));
+//#plain       vec3 mG = toYCbCr(P(-1.,  1.)), mI = toYCbCr(P( 1.,  1.));
 //#crisp{
-      cachedA = mA; cachedC = mC; cachedG = mG; cachedI = mI;
-      haveDiagPix = true;
+      if (!haveDiagPix)
+      {
+        cachedA = toYCbCr(P(-1., -1.)); cachedC = toYCbCr(P( 1., -1.));
+        cachedG = toYCbCr(P(-1.,  1.)); cachedI = toYCbCr(P( 1.,  1.));
+        haveDiagPix = true;
+      }
+      vec3 mA = cachedA, mC = cachedC, mG = cachedG, mI = cachedI;
 //#crisp}
       vec3 dX = sec2.x > 0.5 ? mC : mG, dY = sec2.y > 0.5 ? mI : mA;
       vec3 dZ = sec2.z > 0.5 ? mG : mC, dW = sec2.w > 0.5 ? mA : mI;
@@ -702,6 +755,28 @@ void main()
       }
 //#crisp}
     }
+//#crisp{
+    if (XBRZ_MINC > 0.0 && dot(blocked * max(chain, meet), vec4(1.0)) > 0.5)
+    {
+      if (!haveE) { cachedE = toYCbCr(P(0., 0.)); haveE = true; }
+      if (!haveCardPix)
+      {
+        cBpix = toYCbCr(P(0., -1.)); cDpix = toYCbCr(P(-1., 0.));
+        cFpix = toYCbCr(P(1.,  0.)); cHpix = toYCbCr(P( 0., 1.));
+        haveCardPix = true;
+      }
+      float minS2 = min(min(distSqY(cachedE, cBpix), distSqY(cachedE, cDpix)),
+                        min(distSqY(cachedE, cFpix), distSqY(cachedE, cHpix)));
+      float minP2 = min(min(distSqY(cBpix, cDpix), distSqY(cBpix, cFpix)),
+                        min(distSqY(cFpix, cHpix), distSqY(cHpix, cDpix)));
+      if (minS2 >= SQ255(20.0) && withinY255(cDpix, cFpix, XBRZ_SAME)
+          && withinY255(cBpix, cHpix, XBRZ_SAME) && minP2 > SQ255(100.0))
+      {
+        chain *= 1.0 - blocked;
+        meet *= 1.0 - blocked;
+      }
+    }
+//#crisp}
     blendResult *= max(1.0 - blocked, max(chain, meet));
 
     // ---- 1. Minimum contrast: a weak corner is cut only inside a cut diagonal (or paired with a strong same-slope 2:1 opposite corner) ----
@@ -1026,8 +1101,9 @@ void main()
                             * (1.0 - ext1) * (1.0 - ext2) * (1.0 - extE);
                   if (any(greaterThan(on20, vec4(0.0))))
                   {
-                    vec4 tipH = vec4(sNbB.x * cB.z * cA.w, sNbA.y * cB.w * cC.z, sNbB.z * cH.x * cI.y, sNbA.w * cH.y * cG.x);
-                    vec4 tipV = vec4(sNbA.x * cD.z * cA.y, sNbB.y * cF.w * cC.x, sNbA.z * cF.x * cI.w, sNbB.w * cD.y * cG.z);
+                    vec4 acA = activeCutOf(iA), acC = activeCutOf(iC), acG = activeCutOf(iG), acI = activeCutOf(iI);
+                    vec4 tipH = vec4(sNbB.x * cB.z * acA.w, sNbA.y * cB.w * acC.z, sNbB.z * cH.x * acI.y, sNbA.w * cH.y * acG.x);
+                    vec4 tipV = vec4(sNbA.x * cD.z * acA.y, sNbB.y * cF.w * acC.x, sNbA.z * cF.x * acI.w, sNbB.w * cD.y * acG.z);
                     on20 *= 1.0 - mix(tipV, tipH, vec4(1.0 - sec.x, sec.y, 1.0 - sec.z, sec.w));
                     vec4 half20 = max(mix(vec4(cD.z, cB.w, cF.x, cH.y), vec4(cB.z, cF.w, cH.x, cD.y), sec),
                                       max(drawsLine4(vec4(iD.z, iB.w, iF.x, iH.y)), drawsLine4(vec4(iB.z, iF.w, iH.x, iD.y))));

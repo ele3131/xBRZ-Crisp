@@ -3,12 +3,15 @@
 
 Auto-enforces LP_NATIVE_VECTOR_WIDTH=128 for Mesa llvmpipe, auto-discovers up to 55
 scenes (docs/img + tools/assets/micro + ~/.cache/xbrz-crisp/suite50 via XBRZ_SUITE_DIR),
-and shares a content-addressed 6x PNG render cache under build/cache/<sha12>/.
+and shares a two-tier content-addressed cache under build/cache/:
+  - build/cache/passes/<H_k>/<sid>.npy  (1x RGBA8 per-pass outputs, prefix-hashed)
+  - build/cache/<sha12>/<sid>.png       (6x RGB final renders)
 
 Subcommands:
-    python3 tools/lab.py diff [--ref HEAD] [--top 12] [--workers 2] [--cards OUT.png]
-    python3 tools/lab.py check [--ref HEAD] [--full] [--workers 2]
-    python3 tools/lab.py trace <scene> <x> <y> [--ref REF] [--radius 2]
+    python3 tools/lab.py quick [--ref HEAD] [--top 15] [--scene SUB] [--cards OUT.png]
+    python3 tools/lab.py diff [--ref HEAD] [--top 15] [--workers 1] [--cards OUT.png]
+    python3 tools/lab.py check [--ref HEAD] [--full] [--workers 1]
+    python3 tools/lab.py trace <scene> <x> <y> | <x1,y1> [x2,y2 ...] | --diff-only [--ref REF]
     python3 tools/lab.py bisect <scene> <x> <y> [--ref HEAD] [--radius 2]
     python3 tools/lab.py bench [--ref HEAD] [--iters 7] [--profiles 300,100]
     python3 tools/lab.py studio [--ref HEAD] [--preset desktop|compact|full] [--out PATH]
@@ -18,6 +21,7 @@ import argparse
 import concurrent.futures
 import glob
 import hashlib
+import importlib.util
 import os
 import shutil
 import statistics
@@ -31,7 +35,9 @@ os.environ.setdefault("LP_NATIVE_VECTOR_WIDTH", "128")
 
 TOOLS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TOOLS_DIR.parent
+SRC_DIR = TOOLS_DIR / "src"
 CACHE_ROOT = REPO_ROOT / "build" / "cache"
+PASS_CACHE_ROOT = CACHE_ROOT / "passes"
 DEFAULT_SUITE_DIR = Path(os.environ.get("XBRZ_SUITE_DIR", str(Path.home() / ".cache" / "xbrz-crisp" / "suite50")))
 
 sys.path.insert(0, str(TOOLS_DIR))
@@ -52,6 +58,29 @@ def rgb_to_ycbcr(rgb: tuple[int, int, int]) -> tuple[float, float, float]:
     r, g, b = rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0
     y = r * LUMA_W[0] + g * LUMA_W[1] + b * LUMA_W[2]
     return y, SCALE_B * (b - y), SCALE_R * (r - y)
+
+
+def maybe_build_shaders(no_build: bool = False) -> list[str]:
+    """Regenerate shaders/ in-process when tools/src/*.inc or tools/build-shaders.py is newer."""
+    if no_build:
+        return []
+    gen_paths = [REPO_ROOT / rel for rel in SHADER_REL_PATHS]
+    stale = any(not p.is_file() for p in gen_paths)
+    if not stale:
+        min_gen = min(p.stat().st_mtime for p in gen_paths)
+        src_paths = list(SRC_DIR.glob("*.inc")) + [TOOLS_DIR / "build-shaders.py"]
+        max_src = max((p.stat().st_mtime for p in src_paths if p.is_file()), default=0.0)
+        stale = max_src > min_gen
+    if not stale:
+        return []
+    spec = importlib.util.spec_from_file_location("xbrz_build_shaders", TOOLS_DIR / "build-shaders.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    changed = mod.build_all(quiet=True)
+    if changed:
+        print(f"[lab build] Regenerated {len(changed)} changed shader files.")
+    return changed
 
 
 def discover_scenes(extra_dir: str | None = None, docs_only: bool = False) -> dict[str, Path]:
@@ -97,54 +126,195 @@ def sources_hash(sources: list[str], salt: str = "crisp20") -> str:
     return h.hexdigest()[:12]
 
 
-def _render_chunk_worker(args: tuple) -> list[tuple[str, str]]:
-    """Worker process: renders cache misses for a list of (scene_id, src_path) into cache_dir."""
-    os.environ["LP_NATIVE_VECTOR_WIDTH"] = "128"
-    shader_paths, cache_dir, items = args
-    gles = HeadlessGLES()
-    progs = [gles.compile_program(p, "#version 300 es", True) for p in shader_paths]
-    out = []
+def prefix_hashes(sources: list[str], salt: str = "crisp20") -> list[str]:
+    """Return cumulative 12-hex hashes [H_0..H_3] for intermediate passes point..match."""
+    return [sources_hash(sources[: k + 1], f"{salt}_p{k}") for k in range(len(sources) - 1)]
+
+
+def _atomic_save_npy(dst: Path, arr: np.ndarray) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.stem}.{os.getpid()}.tmp.npy")
+    np.save(tmp, arr)
+    tmp.replace(dst)
+
+
+def _atomic_save_png(dst: Path, rgb: np.ndarray) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.stem}.{os.getpid()}.tmp.png")
+    Image.fromarray(rgb, "RGB").save(tmp, compress_level=1)
+    tmp.replace(dst)
+
+
+def _link_or_copy(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.is_file():
+        return
     try:
-        Path(cache_dir).mkdir(parents=True, exist_ok=True)
-        for sid, sp in items:
-            dst = Path(cache_dir) / f"{sid}.png"
-            if not dst.is_file():
-                rgba = np.ascontiguousarray(np.array(Image.open(sp).convert("RGBA"), dtype=np.uint8))
-                rgb = gles.render_pipeline(progs, rgba, scale=6)
-                Image.fromarray(rgb, "RGB").save(dst, compress_level=1)
-            out.append((sid, str(dst)))
+        os.link(src, dst)
+    except OSError:
+        tmp = dst.with_name(f".{dst.stem}.{os.getpid()}.tmp.png")
+        shutil.copy2(src, tmp)
+        tmp.replace(dst)
+
+
+def ensure_cached_passes(
+    ref: str | None,
+    scenes: dict[str, Path],
+    cache_root: Path = CACHE_ROOT,
+    salt: str = "crisp20",
+    srcs: list[str] | None = None,
+) -> tuple[list[str], list[Path], list[str]]:
+    """Ensure 1x RGBA8 .npy outputs for passes 0..3 exist in cache_root/passes/<H_k>/<sid>.npy.
+
+    Only compiles and executes passes from the earliest missing pass onward (e.g. only `match`
+    when match.inc changes). Zero EGL initialization on full cache hit.
+    """
+    if srcs is None:
+        srcs = get_shader_sources(ref)
+    n_inter = len(srcs) - 1
+    hashes = prefix_hashes(srcs, salt)
+    pdirs = [cache_root / "passes" / hk for hk in hashes]
+    for d in pdirs:
+        d.mkdir(parents=True, exist_ok=True)
+        d.touch()
+
+    # Determine earliest missing pass for each scene
+    missing: list[tuple[str, Path, int]] = []
+    for sid, sp in sorted(scenes.items()):
+        first_miss = None
+        for k in range(n_inter):
+            if not (pdirs[k] / f"{sid}.npy").is_file():
+                first_miss = k
+                break
+        if first_miss is not None:
+            missing.append((sid, sp, first_miss))
+
+    if not missing:
+        return hashes, pdirs, srcs
+
+    min_start = min(m[2] for m in missing)
+    gles = HeadlessGLES()
+    progs: list[int | None] = [None] * len(srcs)
+    try:
+        with tempfile.TemporaryDirectory(prefix="xbrz_lab_pass_") as td:
+            for k in range(min_start, n_inter):
+                fp = Path(td) / f"pass_{k}.glsl"
+                fp.write_text(srcs[k], encoding="utf-8")
+                progs[k] = gles.compile_program(str(fp), "#version 300 es", True)
+
+        for sid, sp, start_p in missing:
+            cached: dict[int, np.ndarray] = {}
+            in_rgba = None
+            if start_p == 0:
+                in_rgba = np.ascontiguousarray(np.array(Image.open(sp).convert("RGBA"), dtype=np.uint8))
+            else:
+                for k in range(start_p):
+                    cached[k] = np.load(pdirs[k] / f"{sid}.npy")
+            _, outs = gles.render_pipeline_partial(
+                progs, in_rgba, scale=6,
+                start_pass=start_p, cached_passes=cached if start_p > 0 else None,
+                run_pass1=False, return_passes=True,
+            )
+            for k in range(start_p, n_inter):
+                _atomic_save_npy(pdirs[k] / f"{sid}.npy", outs[k])
     finally:
         for p in progs:
-            gles.delete_program(p)
+            if p is not None:
+                gles.delete_program(p)
+        gles.close()
+
+    return hashes, pdirs, srcs
+
+
+def _render_pass1_worker(args: tuple) -> list[tuple[str, str]]:
+    """Worker process: compiles ONLY pass1 and renders 6x PNGs from cached point + match .npy files."""
+    pass1_path, cache_dir, p0_dir, p3_dir, sids, lp_threads = args
+    os.environ["LP_NATIVE_VECTOR_WIDTH"] = "128"
+    if lp_threads is not None:
+        os.environ["LP_NUM_THREADS"] = str(lp_threads)
+    gles = HeadlessGLES()
+    p4 = gles.compile_program(pass1_path, "#version 300 es", True)
+    progs: list[int | None] = [None, None, None, None, p4]
+    out = []
+    try:
+        cdir = Path(cache_dir)
+        cdir.mkdir(parents=True, exist_ok=True)
+        p0p, p3p = Path(p0_dir), Path(p3_dir)
+        for sid in sids:
+            dst = cdir / f"{sid}.png"
+            if not dst.is_file():
+                cached = {0: np.load(p0p / f"{sid}.npy"), 3: np.load(p3p / f"{sid}.npy")}
+                rgb = gles.render_pipeline_partial(
+                    progs, None, scale=6, start_pass=4, cached_passes=cached, run_pass1=True, return_passes=False,
+                )
+                _atomic_save_png(dst, rgb)
+            out.append((sid, str(dst)))
+    finally:
+        gles.delete_program(p4)
         gles.close()
     return out
 
 
 def ensure_cached_renders(
-    ref: str | None, scenes: dict[str, Path], workers: int = 2, cache_root: Path = CACHE_ROOT
+    ref: str | None,
+    scenes: dict[str, Path],
+    workers: int = 1,
+    cache_root: Path = CACHE_ROOT,
+    srcs: list[str] | None = None,
+    pdirs: list[Path] | None = None,
+    ref_link: tuple[list[str], list[Path], Path] | None = None,
 ) -> tuple[str, Path]:
-    srcs = get_shader_sources(ref)
+    """Ensure 6x RGB PNGs exist in cache_root/<sha12>/<sid>.png using the 1x pass cache."""
+    if srcs is None:
+        srcs = get_shader_sources(ref)
     h = sources_hash(srcs, "crisp20")
     cdir = cache_root / h
     cdir.mkdir(parents=True, exist_ok=True)
     cdir.touch()
-    missing = [(sid, str(sp)) for sid, sp in sorted(scenes.items()) if not (cdir / f"{sid}.png").is_file()]
-    if not missing:
+    missing_sids = [sid for sid in sorted(scenes.keys()) if not (cdir / f"{sid}.png").is_file()]
+    if not missing_sids:
         return h, cdir
 
-    with tempfile.TemporaryDirectory(prefix="xbrz_lab_sh_") as td:
-        sh_paths = []
-        for i, src in enumerate(srcs):
-            fp = Path(td) / f"pass_{i}.glsl"
-            fp.write_text(src, encoding="utf-8")
-            sh_paths.append(str(fp))
-        w = max(1, min(workers, len(missing)))
+    if pdirs is None:
+        missing_map = {sid: scenes[sid] for sid in missing_sids}
+        _, pdirs, srcs = ensure_cached_passes(ref, missing_map, cache_root=cache_root, srcs=srcs)
+
+    # Hardlink unchanged 6x PNGs from ref when pass1 source + (point, match) 1x outputs match
+    if ref_link is not None:
+        ref_srcs, ref_pdirs, ref_cdir = ref_link
+        if srcs[-1] == ref_srcs[-1]:
+            still_missing = []
+            same_p0 = (pdirs[0] == ref_pdirs[0])
+            same_p3 = (pdirs[-1] == ref_pdirs[-1])
+            for sid in missing_sids:
+                ref_png = ref_cdir / f"{sid}.png"
+                if not ref_png.is_file():
+                    still_missing.append(sid)
+                    continue
+                ok_p0 = same_p0 or np.array_equal(np.load(pdirs[0] / f"{sid}.npy"), np.load(ref_pdirs[0] / f"{sid}.npy"))
+                ok_p3 = same_p3 or np.array_equal(np.load(pdirs[-1] / f"{sid}.npy"), np.load(ref_pdirs[-1] / f"{sid}.npy"))
+                if ok_p0 and ok_p3:
+                    _link_or_copy(ref_png, cdir / f"{sid}.png")
+                else:
+                    still_missing.append(sid)
+            missing_sids = still_missing
+
+    if not missing_sids:
+        return h, cdir
+
+    with tempfile.TemporaryDirectory(prefix="xbrz_lab_p1_") as td:
+        p1_fp = Path(td) / "pass_4.glsl"
+        p1_fp.write_text(srcs[-1], encoding="utf-8")
+        w = max(1, min(workers, len(missing_sids)))
         if w == 1:
-            _render_chunk_worker((sh_paths, str(cdir), missing))
+            _render_pass1_worker((str(p1_fp), str(cdir), str(pdirs[0]), str(pdirs[-1]), missing_sids, None))
         else:
-            chunks = [missing[i::w] for i in range(w)]
+            chunks = [missing_sids[i::w] for i in range(w)]
             with concurrent.futures.ProcessPoolExecutor(max_workers=w) as ex:
-                list(ex.map(_render_chunk_worker, [(sh_paths, str(cdir), c) for c in chunks]))
+                list(ex.map(
+                    _render_pass1_worker,
+                    [(str(p1_fp), str(cdir), str(pdirs[0]), str(pdirs[-1]), c, 1) for c in chunks],
+                ))
     return h, cdir
 
 
@@ -195,39 +365,140 @@ def decode_word(val: int, pass_name: str) -> str:
     return f"{val:3d}[{'|'.join(flags)}]"
 
 
-def cmd_diff(args: argparse.Namespace) -> None:
+def _cluster_coords(xs: np.ndarray, ys: np.ndarray, max_spots: int = 6, min_manhattan: int = 8) -> list[tuple[int, int]]:
+    spots: list[tuple[int, int]] = []
+    for x, y in zip(xs.tolist(), ys.tolist()):
+        if all(abs(x - sx) + abs(y - sy) >= min_manhattan for sx, sy in spots):
+            spots.append((int(x), int(y)))
+            if len(spots) >= max_spots:
+                break
+    return spots
+
+
+def _run_diff(args: argparse.Namespace, show_spots: bool = False) -> None:
+    maybe_build_shaders(no_build=args.no_build)
     scenes = discover_scenes(args.extra_dir)
     if args.scene:
         scenes = {k: v for k, v in scenes.items() if args.scene in k}
         if not scenes:
             sys.exit(f"No scenes matching {args.scene!r}")
     t0 = time.perf_counter()
-    h_ref, dir_ref = ensure_cached_renders(args.ref, scenes, workers=args.workers)
-    h_cur, dir_cur = ensure_cached_renders(None, scenes, workers=args.workers)
 
-    rows = []
-    total_px = 0
-    for sid, sp in sorted(scenes.items()):
+    ref_hashes, ref_pdirs, ref_srcs = ensure_cached_passes(args.ref, scenes)
+    cur_hashes, cur_pdirs, cur_srcs = ensure_cached_passes(None, scenes)
+    h_ref = sources_hash(ref_srcs, "crisp20")
+    h_cur = sources_hash(cur_srcs, "crisp20")
+    dir_ref = CACHE_ROOT / h_ref
+    dir_cur = CACHE_ROOT / h_cur
+    dir_ref.mkdir(parents=True, exist_ok=True)
+    dir_cur.mkdir(parents=True, exist_ok=True)
+
+    pass1_same = (ref_srcs[-1] == cur_srcs[-1])
+    if pass1_same:
+        # 1x pre-filter across all scenes (~4 ms): only changed scenes need 6x pass1 rendering!
+        same_p0 = (ref_hashes[0] == cur_hashes[0])
+        same_p3 = (ref_hashes[3] == cur_hashes[3])
+        changed_sids: list[str] = []
+        for sid in sorted(scenes.keys()):
+            if same_p0 and same_p3:
+                is_diff = False
+            else:
+                d0 = (not same_p0) and (not np.array_equal(np.load(ref_pdirs[0] / f"{sid}.npy"), np.load(cur_pdirs[0] / f"{sid}.npy")))
+                d3 = (not same_p3) and (not np.array_equal(np.load(ref_pdirs[3] / f"{sid}.npy"), np.load(cur_pdirs[3] / f"{sid}.npy")))
+                is_diff = d0 or d3
+            if is_diff:
+                changed_sids.append(sid)
+            else:
+                # Hardlink already-existing 6x PNGs so cur cache stays warm for Studio
+                r_png = dir_ref / f"{sid}.png"
+                c_png = dir_cur / f"{sid}.png"
+                if r_png.is_file() and not c_png.is_file():
+                    _link_or_copy(r_png, c_png)
+                elif c_png.is_file() and not r_png.is_file():
+                    _link_or_copy(c_png, r_png)
+        check_scenes = {sid: scenes[sid] for sid in changed_sids}
+    else:
+        check_scenes = scenes
+
+    only_1x = bool(getattr(args, "only_1x", False)) and pass1_same and not args.cards
+    if only_1x:
+        rows_1x = []
+        total_tiles = 0
+        for sid in sorted(check_scenes.keys()):
+            d1 = np.any(np.load(ref_pdirs[3] / f"{sid}.npy") != np.load(cur_pdirs[3] / f"{sid}.npy"), axis=2)
+            if ref_hashes[0] != cur_hashes[0]:
+                d1 |= np.any(np.load(ref_pdirs[0] / f"{sid}.npy") != np.load(cur_pdirs[0] / f"{sid}.npy"), axis=2)
+            tiles = int(d1.sum())
+            if tiles > 0:
+                ys, xs = np.where(d1)
+                spots = _cluster_coords(xs, ys, max_spots=5) if show_spots else []
+                rows_1x.append((tiles, sid, spots))
+                total_tiles += tiles
+        rows_1x.sort(key=lambda r: (-r[0], r[1]))
+        dt = time.perf_counter() - t0
+        tag = "lab quick --1x" if show_spots else "lab diff --1x"
+        print(f"[{tag}] ref={args.ref}({h_ref}) -> work({h_cur}) | {len(rows_1x)}/{len(scenes)} scenes changed | {total_tiles} 1x tiles in {dt:.2f}s")
+        for tiles, sid, spots in rows_1x[: args.top]:
+            spot_str = (" | spots: " + " ".join(f"{x},{y}" for x, y in spots)) if spots else ""
+            print(f"  {sid:26s} | {tiles:5d} 1x tiles{spot_str}")
+        return
+
+    if check_scenes:
+        ensure_cached_renders(args.ref, check_scenes, workers=args.workers, srcs=ref_srcs, pdirs=ref_pdirs)
+        ensure_cached_renders(
+            None, check_scenes, workers=args.workers, srcs=cur_srcs, pdirs=cur_pdirs,
+            ref_link=(ref_srcs, ref_pdirs, dir_ref),
+        )
+
+    def _diff_one(item: tuple[str, Path]):
+        sid, sp = item
         ref = np.array(Image.open(dir_ref / f"{sid}.png").convert("RGB"), dtype=np.uint8)
         cur = np.array(Image.open(dir_cur / f"{sid}.png").convert("RGB"), dtype=np.uint8)
         diff = np.abs(cur.astype(np.int16) - ref.astype(np.int16))
         dmask = np.any(diff > args.tol, axis=2)
         dpx = int(dmask.sum())
-        if dpx > 0:
-            h1, w1 = ref.shape[0] // 6, ref.shape[1] // 6
-            tiles = int(dmask.reshape(h1, 6, w1, 6).any(axis=(1, 3)).sum())
-            max_d = int(diff.max())
-            rows.append((dpx, tiles, max_d, sid, sp, ref, cur, dmask))
-            total_px += dpx
+        if dpx == 0:
+            return None
+        h1, w1 = ref.shape[0] // 6, ref.shape[1] // 6
+        d1 = dmask.reshape(h1, 6, w1, 6).any(axis=(1, 3))
+        tiles = int(d1.sum())
+        max_d = int(diff.max())
+        ys, xs = np.where(d1)
+        spots = _cluster_coords(xs, ys, max_spots=5) if show_spots else []
+        return (dpx, tiles, max_d, sid, sp, ref if args.cards else None, cur if args.cards else None, dmask if args.cards else None, spots)
+
+    rows = []
+    total_px = 0
+    items_chk = sorted(check_scenes.items())
+    n_io = min(4, max(1, os.cpu_count() or 2), max(1, len(items_chk)))
+    if n_io > 1 and len(items_chk) > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=n_io) as ex:
+            results = list(ex.map(_diff_one, items_chk))
+    else:
+        results = [_diff_one(it) for it in items_chk]
+    for r in results:
+        if r is not None:
+            rows.append(r)
+            total_px += r[0]
 
     rows.sort(key=lambda r: (-r[0], r[3]))
     dt = time.perf_counter() - t0
-    print(f"[lab diff] ref={args.ref}({h_ref}) -> work({h_cur}) | {len(rows)}/{len(scenes)} scenes changed | {total_px} px (tol={args.tol}) in {dt:.1f}s")
-    for dpx, tiles, max_d, sid, *_ in rows[: args.top]:
-        print(f"  {sid:26s} | {dpx:6d} px ({tiles:4d} 1x tiles) | max_abs={max_d:3d}")
+    tag = "lab quick" if show_spots else "lab diff"
+    print(f"[{tag}] ref={args.ref}({h_ref}) -> work({h_cur}) | {len(rows)}/{len(scenes)} scenes changed | {total_px} px (tol={args.tol}) in {dt:.2f}s")
+    for dpx, tiles, max_d, sid, *_rest, spots in rows[: args.top]:
+        spot_str = (" | spots: " + " ".join(f"{x},{y}" for x, y in spots)) if spots else ""
+        print(f"  {sid:26s} | {dpx:6d} px ({tiles:4d} 1x tiles) | max_abs={max_d:3d}{spot_str}")
 
     if args.cards and rows:
         save_hotspot_cards(rows[: args.cards_n], Path(args.cards))
+
+
+def cmd_diff(args: argparse.Namespace) -> None:
+    _run_diff(args, show_spots=False)
+
+
+def cmd_quick(args: argparse.Namespace) -> None:
+    _run_diff(args, show_spots=True)
 
 
 def save_hotspot_cards(rows: list, out_path: Path) -> None:
@@ -238,7 +509,8 @@ def save_hotspot_cards(rows: list, out_path: Path) -> None:
     card_h = hdr + tile_h + pad
     canvas = Image.new("RGB", (card_w, len(rows) * card_h + pad), (18, 22, 28))
     draw = ImageDraw.Draw(canvas)
-    for idx, (dpx, tiles, max_d, sid, sp, ref, cur, dmask) in enumerate(rows):
+    for idx, row in enumerate(rows):
+        dpx, tiles, max_d, sid, sp, ref, cur, dmask = row[:8]
         orig = np.array(Image.open(sp).convert("RGB"), dtype=np.uint8)
         h1, w1 = orig.shape[:2]
         d1 = dmask.reshape(h1, 6, w1, 6).any(axis=(1, 3))
@@ -266,8 +538,10 @@ def save_hotspot_cards(rows: list, out_path: Path) -> None:
 
 
 def _d4_worker(args: tuple) -> tuple[dict[str, list], int]:
+    shader_paths, items, lp_threads = args
     os.environ["LP_NATIVE_VECTOR_WIDTH"] = "128"
-    shader_paths, items = args
+    if lp_threads is not None:
+        os.environ["LP_NUM_THREADS"] = str(lp_threads)
     gles = HeadlessGLES()
     progs = [gles.compile_program(p, "#version 300 es", True) for p in shader_paths]
     fails: dict[str, list] = {"rot90": [], "rot180": [], "rot270": [], "flipH": []}
@@ -295,6 +569,8 @@ def _d4_worker(args: tuple) -> tuple[dict[str, list], int]:
 
 
 def cmd_check(args: argparse.Namespace) -> None:
+    maybe_build_shaders(no_build=args.no_build)
+    t0 = time.perf_counter()
     scenes = discover_scenes(args.extra_dir, docs_only=not args.full)
     docs_scenes = {k: v for k, v in scenes.items() if k.startswith("docs_")}
     sh_paths = [str(REPO_ROOT / rel) for rel in SHADER_REL_PATHS]
@@ -313,11 +589,12 @@ def cmd_check(args: argparse.Namespace) -> None:
         max_es = max(max_es, d)
         if d > 1:
             es_bad.append((sid, d))
-    for p in progs300 + progs100:
+    for p in progs100:
         gles.delete_program(p)
 
-    # 2. Plain 4-pass vs --ref on docs scenes
+    # 2. Plain 4-pass vs --ref on docs scenes (instant skip when generated plain GLSL is byte-identical)
     plain_diff = 0
+    plain_note = ""
     with tempfile.TemporaryDirectory(prefix="xbrz_lab_mp_") as td:
         mp_cur = Path(td) / "cur"
         mp_ref = Path(td) / "ref"
@@ -330,39 +607,68 @@ def cmd_check(args: argparse.Namespace) -> None:
         subprocess.check_call([sys.executable, str(mp_ref / "tools" / "make-multipass.py"), str(mp_ref / "out")], cwd=str(mp_ref), stdout=subprocess.DEVNULL)
         c_dir = mp_cur / "glsl-shaders" / "xbrz" / "shaders" / "xbrz-freescale-multipass"
         r_dir = mp_ref / "out" / "glsl-shaders" / "xbrz" / "shaders" / "xbrz-freescale-multipass"
-        p_cur = [gles.compile_program(str(c_dir / f"xbrz-freescale-{p}.glsl"), "#version 300 es", False) for p in ("point", "pass0", "resolve", "pass1")]
-        p_ref = [gles.compile_program(str(r_dir / f"xbrz-freescale-{p}.glsl"), "#version 300 es", False) for p in ("point", "pass0", "resolve", "pass1")]
-        for sid, sp in sorted(docs_scenes.items()):
-            rgba = np.ascontiguousarray(np.array(Image.open(sp).convert("RGBA"), dtype=np.uint8))
-            a = gles.render_pipeline(p_cur, rgba, scale=6)
-            b = gles.render_pipeline(p_ref, rgba, scale=6)
-            if int(np.max(np.abs(a.astype(np.int16) - b.astype(np.int16)))) > 0:
-                plain_diff += 1
-        for p in p_cur + p_ref:
-            gles.delete_program(p)
-    gles.close()
+        mp_passes = ("point", "pass0", "resolve", "pass1")
+        same_plain = all(
+            (c_dir / f"xbrz-freescale-{p}.glsl").read_bytes() == (r_dir / f"xbrz-freescale-{p}.glsl").read_bytes()
+            for p in mp_passes
+        )
+        if same_plain:
+            plain_note = " (byte-identical shaders)"
+        else:
+            p_cur = [gles.compile_program(str(c_dir / f"xbrz-freescale-{p}.glsl"), "#version 300 es", False) for p in mp_passes]
+            p_ref = [gles.compile_program(str(r_dir / f"xbrz-freescale-{p}.glsl"), "#version 300 es", False) for p in mp_passes]
+            for sid, sp in sorted(docs_scenes.items()):
+                rgba = np.ascontiguousarray(np.array(Image.open(sp).convert("RGBA"), dtype=np.uint8))
+                a = gles.render_pipeline(p_cur, rgba, scale=6)
+                b = gles.render_pipeline(p_ref, rgba, scale=6)
+                if int(np.max(np.abs(a.astype(np.int16) - b.astype(np.int16)))) > 0:
+                    plain_diff += 1
+            for p in p_cur + p_ref:
+                gles.delete_program(p)
 
-    # 3. Full D4 across selected scenes
+    # 3. Full D4 across selected scenes (reuse already-JITed progs300 when workers == 1!)
     items = [(k, str(v)) for k, v in sorted(scenes.items())]
     w = max(1, min(args.workers, len(items)))
     fails_all: dict[str, list] = {"rot90": [], "rot180": [], "rot270": [], "flipH": []}
     max_d4 = 0
     if w == 1:
-        fails_all, max_d4 = _d4_worker((sh_paths, items))
+        try:
+            for sid, sp in items:
+                rgba = np.ascontiguousarray(np.array(Image.open(sp).convert("RGBA"), dtype=np.uint8))
+                base = gles.render_pipeline(progs300, rgba, scale=6)
+                for name, fn, inv in (
+                    ("rot90",  lambda a: np.ascontiguousarray(np.rot90(a, 1)), lambda a: np.rot90(a, 3)),
+                    ("rot180", lambda a: np.ascontiguousarray(np.rot90(a, 2)), lambda a: np.rot90(a, 2)),
+                    ("rot270", lambda a: np.ascontiguousarray(np.rot90(a, 3)), lambda a: np.rot90(a, 1)),
+                    ("flipH",  lambda a: np.ascontiguousarray(np.fliplr(a)),   lambda a: np.fliplr(a)),
+                ):
+                    got = inv(gles.render_pipeline(progs300, fn(rgba), scale=6))
+                    d = int(np.max(np.abs(got.astype(np.int16) - base.astype(np.int16))))
+                    max_d4 = max(max_d4, d)
+                    if d > 1:
+                        fails_all[name].append((sid, d))
+        finally:
+            for p in progs300:
+                gles.delete_program(p)
+            gles.close()
     else:
+        for p in progs300:
+            gles.delete_program(p)
+        gles.close()
         chunks = [items[i::w] for i in range(w)]
         with concurrent.futures.ProcessPoolExecutor(max_workers=w) as ex:
-            for fl, md in ex.map(_d4_worker, [(sh_paths, c) for c in chunks]):
+            for fl, md in ex.map(_d4_worker, [(sh_paths, c, 1) for c in chunks]):
                 max_d4 = max(max_d4, md)
                 for k in fails_all:
                     fails_all[k].extend(fl[k])
 
+    dt = time.perf_counter() - t0
     print(f"[lab check] ES 1.00 vs ES 3.00 ({len(docs_scenes)} docs): max_abs={max_es}, failures={len(es_bad)} {es_bad}")
-    print(f"[lab check] Plain 4-pass vs {args.ref} ({len(docs_scenes)} docs): {plain_diff}/{len(docs_scenes)} changed")
+    print(f"[lab check] Plain 4-pass vs {args.ref} ({len(docs_scenes)} docs): {plain_diff}/{len(docs_scenes)} changed{plain_note}")
     print(
         f"[lab check] Full D4 ({len(scenes)} scenes): "
         f"rot90={len(fails_all['rot90'])}, rot180={len(fails_all['rot180'])}, "
-        f"rot270={len(fails_all['rot270'])}, flipH={len(fails_all['flipH'])}, max_abs={max_d4}"
+        f"rot270={len(fails_all['rot270'])}, flipH={len(fails_all['flipH'])}, max_abs={max_d4} (total {dt:.1f}s)"
     )
     if es_bad or plain_diff > 0 or any(fails_all.values()):
         for k, v in fails_all.items():
@@ -371,92 +677,123 @@ def cmd_check(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
-def _capture_passes(gles: HeadlessGLES, ref: str | None, rgba: np.ndarray) -> tuple[np.ndarray, list[np.ndarray]]:
-    srcs = get_shader_sources(ref)
-    with tempfile.TemporaryDirectory(prefix="xbrz_trace_") as td:
-        progs = []
-        for i, src in enumerate(srcs):
-            fp = Path(td) / f"p{i}.glsl"
-            fp.write_text(src, encoding="utf-8")
-            progs.append(gles.compile_program(str(fp), "#version 300 es", True))
-        try:
-            return gles.render_pipeline(progs, rgba, scale=6, return_passes=True)
-        finally:
-            for p in progs:
-                gles.delete_program(p)
+def _load_scene_passes(ref: str | None, sid: str, sp: Path) -> list[np.ndarray]:
+    """Load 1x RGBA8 arrays for passes 0..3 from pass cache (rendering only missing passes)."""
+    _, pdirs, _ = ensure_cached_passes(ref, {sid: sp})
+    return [np.load(d / f"{sid}.npy") for d in pdirs]
+
+
+def _parse_trace_coords(raw_coords: list[str]) -> list[tuple[int, int]]:
+    if not raw_coords:
+        return []
+    if len(raw_coords) == 2 and "," not in raw_coords[0] and "," not in raw_coords[1] and ":" not in raw_coords[0]:
+        return [(int(raw_coords[0]), int(raw_coords[1]))]
+    pts: list[tuple[int, int]] = []
+    for tok in raw_coords:
+        sep = "," if "," in tok else (":" if ":" in tok else None)
+        if sep is None:
+            sys.exit(f"Invalid coordinate {tok!r}. Expected `x y` or `x,y` pairs.")
+        xs, ys = tok.split(sep, 1)
+        pts.append((int(xs), int(ys)))
+    return pts
 
 
 def cmd_trace(args: argparse.Namespace) -> None:
+    maybe_build_shaders(no_build=args.no_build)
     scenes = discover_scenes(args.extra_dir)
     sid, sp = resolve_scene(scenes, args.scene)
     rgba = np.ascontiguousarray(np.array(Image.open(sp).convert("RGBA"), dtype=np.uint8))
     h, w, _ = rgba.shape
-    cx, cy, rad = args.x, args.y, args.radius
-    if not (0 <= cx < w and 0 <= cy < h):
-        sys.exit(f"Coordinates ({cx},{cy}) out of bounds for {sid} ({w}x{h})")
 
-    gles = HeadlessGLES()
-    try:
-        out_cur, passes_cur = _capture_passes(gles, None, rgba)
-        passes_ref = None
-        if args.ref:
-            _, passes_ref = _capture_passes(gles, args.ref, rgba)
-    finally:
-        gles.close()
+    ref = args.ref
+    if args.diff_only and ref is None:
+        ref = "HEAD"
 
-    print(f"=== Trace {sid} ({w}x{h}) @ ({cx}, {cy}), radius={rad} ===")
-    print("1x RGB neighborhood (with YCbCr at center):")
-    for dy in range(-rad, rad + 1):
-        row = []
-        for dx in range(-rad, rad + 1):
-            xx, yy = cx + dx, cy + dy
-            if 0 <= xx < w and 0 <= yy < h:
-                r, g, b = int(rgba[yy, xx, 0]), int(rgba[yy, xx, 1]), int(rgba[yy, xx, 2])
-                tag = "*" if (dx == 0 and dy == 0) else " "
-                row.append(f"{tag}#{r:02X}{g:02X}{b:02X}")
-            else:
-                row.append(" -------")
-        print(f"  y={cy+dy:3d}: " + " ".join(row))
-    yc = rgb_to_ycbcr((int(rgba[cy, cx, 0]), int(rgba[cy, cx, 1]), int(rgba[cy, cx, 2])))
-    print(f"  Center YCbCr = ({yc[0]:.3f}, {yc[1]:+.3f}, {yc[2]:+.3f})")
+    passes_cur = _load_scene_passes(None, sid, sp)
+    passes_ref = _load_scene_passes(ref, sid, sp) if ref is not None else None
 
-    print("\nDecision words at center (x=TL, y=TR, z=BR, w=BL):")
-    for i, pname in enumerate(("point", "pass0", "resolve", "match")):
-        px = passes_cur[i][cy, cx]
-        if pname == "point":
-            s_cur = decode_word(int(px[3]), pname)
-            if passes_ref is not None:
-                s_ref = decode_word(int(passes_ref[i][cy, cx, 3]), pname)
-                mark = "  <-- DIFF" if s_cur != s_ref else ""
-                print(f"  {pname:8s}: work={s_cur:24s} | {args.ref}={s_ref}{mark}")
+    if args.diff_only:
+        assert passes_ref is not None
+        diff_mask = np.any(passes_cur[3] != passes_ref[3], axis=2) | np.any(passes_cur[0] != passes_ref[0], axis=2)
+        ys, xs = np.where(diff_mask)
+        coords = [(int(x), int(y)) for x, y in zip(xs.tolist(), ys.tolist())][: args.limit]
+        if not coords:
+            print(f"=== Trace {sid} ({w}x{h}) --diff-only vs {ref}: 0 differing 1x pixels ===")
+            return
+        print(f"=== Trace {sid} ({w}x{h}) --diff-only vs {ref}: showing {len(coords)}/{int(diff_mask.sum())} differing 1x pixels ===")
+    else:
+        coords = _parse_trace_coords(args.coords)
+        if not coords:
+            sys.exit("Provide `x y`, one or more `x,y` pairs, or `--diff-only`.")
+
+    rad = args.radius
+    show_grid = (not args.compact) or (len(coords) == 1)
+    for cx, cy in coords:
+        if not (0 <= cx < w and 0 <= cy < h):
+            sys.exit(f"Coordinates ({cx},{cy}) out of bounds for {sid} ({w}x{h})")
+
+        print(f"\n=== Trace {sid} ({w}x{h}) @ ({cx}, {cy}), radius={rad} ===")
+        if show_grid:
+            print("1x RGB neighborhood (with YCbCr at center):")
+            for dy in range(-rad, rad + 1):
+                row = []
+                for dx in range(-rad, rad + 1):
+                    xx, yy = cx + dx, cy + dy
+                    if 0 <= xx < w and 0 <= yy < h:
+                        r, g, b = int(rgba[yy, xx, 0]), int(rgba[yy, xx, 1]), int(rgba[yy, xx, 2])
+                        tag = "*" if (dx == 0 and dy == 0) else " "
+                        row.append(f"{tag}#{r:02X}{g:02X}{b:02X}")
+                    else:
+                        row.append(" -------")
+                print(f"  y={cy+dy:3d}: " + " ".join(row))
+        r0, g0, b0 = int(rgba[cy, cx, 0]), int(rgba[cy, cx, 1]), int(rgba[cy, cx, 2])
+        yc = rgb_to_ycbcr((r0, g0, b0))
+        print(f"  Center #{r0:02X}{g0:02X}{b0:02X} YCbCr = ({yc[0]:.3f}, {yc[1]:+.3f}, {yc[2]:+.3f})")
+
+        print("Decision words at center (x=TL, y=TR, z=BR, w=BL):")
+        for i, pname in enumerate(("point", "pass0", "resolve", "match")):
+            px = passes_cur[i][cy, cx]
+            if pname == "point":
+                s_cur = decode_word(int(px[3]), pname)
+                if passes_ref is not None:
+                    s_ref = decode_word(int(passes_ref[i][cy, cx, 3]), pname)
+                    mark = "  <-- DIFF" if s_cur != s_ref else ""
+                    print(f"  {pname:8s}: work={s_cur:24s} | {ref}={s_ref}{mark}")
+                else:
+                    print(f"  {pname:8s}: {s_cur}")
             else:
-                print(f"  {pname:8s}: {s_cur}")
-        else:
-            s_cur = "  ".join(f"{c}={decode_word(int(px[j]), pname)}" for j, c in enumerate("xyzw"))
-            if passes_ref is not None:
-                pr = passes_ref[i][cy, cx]
-                s_ref = "  ".join(f"{c}={decode_word(int(pr[j]), pname)}" for j, c in enumerate("xyzw"))
-                mark = "  <-- DIFF" if not np.array_equal(px, pr) else ""
-                print(f"  {pname:8s} [work]: {s_cur}{mark}")
-                if mark:
-                    print(f"  {pname:8s} [{args.ref}]: {s_ref}")
-            else:
-                print(f"  {pname:8s}: {s_cur}")
+                s_cur = "  ".join(f"{c}={decode_word(int(px[j]), pname)}" for j, c in enumerate("xyzw"))
+                if passes_ref is not None:
+                    pr = passes_ref[i][cy, cx]
+                    s_ref = "  ".join(f"{c}={decode_word(int(pr[j]), pname)}" for j, c in enumerate("xyzw"))
+                    mark = "  <-- DIFF" if not np.array_equal(px, pr) else ""
+                    print(f"  {pname:8s} [work]: {s_cur}{mark}")
+                    if mark:
+                        print(f"  {pname:8s} [{ref}]: {s_ref}")
+                else:
+                    print(f"  {pname:8s}: {s_cur}")
 
 
 def cmd_bisect(args: argparse.Namespace) -> None:
+    maybe_build_shaders(no_build=args.no_build)
     scenes = discover_scenes(args.extra_dir)
     sid, sp = resolve_scene(scenes, args.scene)
     rgba = np.ascontiguousarray(np.array(Image.open(sp).convert("RGBA"), dtype=np.uint8))
     h, w, _ = rgba.shape
     cx, cy, rad = args.x, args.y, args.radius
 
-    gles = HeadlessGLES()
-    try:
-        out_cur, p_cur = _capture_passes(gles, None, rgba)
-        out_ref, p_ref = _capture_passes(gles, args.ref, rgba)
-    finally:
-        gles.close()
+    _, pdirs_cur, srcs_cur = ensure_cached_passes(None, {sid: sp})
+    _, pdirs_ref, srcs_ref = ensure_cached_passes(args.ref, {sid: sp})
+    p_cur = [np.load(d / f"{sid}.npy") for d in pdirs_cur]
+    p_ref = [np.load(d / f"{sid}.npy") for d in pdirs_ref]
+
+    _, dir_ref = ensure_cached_renders(args.ref, {sid: sp}, workers=1, srcs=srcs_ref, pdirs=pdirs_ref)
+    _, dir_cur = ensure_cached_renders(
+        None, {sid: sp}, workers=1, srcs=srcs_cur, pdirs=pdirs_cur,
+        ref_link=(srcs_ref, pdirs_ref, dir_ref),
+    )
+    out_ref = np.array(Image.open(dir_ref / f"{sid}.png").convert("RGB"), dtype=np.uint8)
+    out_cur = np.array(Image.open(dir_cur / f"{sid}.png").convert("RGB"), dtype=np.uint8)
 
     print(f"=== Bisect {sid} @ ({cx},{cy}) radius={rad}: {args.ref} -> working tree ===")
     first_div = None
@@ -482,7 +819,6 @@ def cmd_bisect(args: argparse.Namespace) -> None:
         for dx, dy, desc in diffs[:12]:
             print(f"      ({cx+dx:3d},{cy+dy:3d}) [dx={dx:+d},dy={dy:+d}]: {desc}")
 
-    # Check pass1 6x block at (cx, cy)
     blk_ref = out_ref[cy * 6 : (cy + 1) * 6, cx * 6 : (cx + 1) * 6]
     blk_cur = out_cur[cy * 6 : (cy + 1) * 6, cx * 6 : (cx + 1) * 6]
     d6 = int(np.any(blk_ref != blk_cur, axis=2).sum())
@@ -493,7 +829,10 @@ def cmd_bisect(args: argparse.Namespace) -> None:
 
 
 def cmd_bench(args: argparse.Namespace) -> None:
+    # CRITICAL: Never benchmark with GALLIVM_PERF=nopt! Restore full LLVM optimization before EGL init.
+    os.environ.pop("GALLIVM_PERF", None)
     os.environ["LP_NUM_THREADS"] = "1"
+    maybe_build_shaders(no_build=args.no_build)
     scenes = discover_scenes(args.extra_dir)
     bench_ids = ["docs_gs_village", "docs_gs2_battle", "docs_ffta", "docs_dbz_title", "docs_mc_eu", "docs_tales", "s50_md_sonic2", "s50_snes_ff6"]
     active = [(sid, scenes[sid]) for sid in bench_ids if sid in scenes]
@@ -521,7 +860,7 @@ def cmd_bench(args: argparse.Namespace) -> None:
                 new_progs = [gles.compile_program(p, hdr, True) for p in new_paths]
                 c_new = (time.perf_counter() - t0) * 1000.0
 
-                print(f"\n=== Profile: {hdr} (compile+link: {args.ref}={c_ref:.0f} ms, work={c_new:.0f} ms, 1-worker) ===")
+                print(f"\n=== Profile: {hdr} (compile+link: {args.ref}={c_ref:.0f} ms, work={c_new:.0f} ms, 1-worker, full LLVM opt) ===")
                 print(f"{'Scene':16s} | {'point':>13s} | {'pass0':>13s} | {'resolve':>13s} | {'match':>13s} | {'pass1':>13s} | {'TOTAL (ms)':>19s}")
                 print("-" * 116)
                 ref_pp_all, new_pp_all, ref_tot_all, new_tot_all = [], [], [], []
@@ -547,6 +886,7 @@ def cmd_bench(args: argparse.Namespace) -> None:
 
 
 def cmd_studio(args: argparse.Namespace) -> None:
+    maybe_build_shaders(no_build=args.no_build)
     cmd = [
         sys.executable,
         str(TOOLS_DIR / "studio" / "build_studio.py"),
@@ -564,6 +904,14 @@ def cmd_studio(args: argparse.Namespace) -> None:
         cmd += ["--extra-dir", args.extra_dir]
     if args.desktop_budget:
         cmd += ["--desktop-budget", str(args.desktop_budget)]
+    if args.fast_webp:
+        cmd += ["--fast-webp"]
+    if args.scenes_file:
+        cmd += ["--scenes-file", args.scenes_file]
+    if args.spots_file:
+        cmd += ["--spots-file", args.spots_file]
+    if args.encoding:
+        cmd += ["--encoding", args.encoding]
     subprocess.check_call(cmd, cwd=str(REPO_ROOT))
 
 
@@ -571,7 +919,8 @@ def cmd_cache_gc(args: argparse.Namespace) -> None:
     if not CACHE_ROOT.is_dir():
         print("[lab cache-gc] Cache directory does not exist.")
         return
-    dirs = [d for d in CACHE_ROOT.iterdir() if d.is_dir()]
+    special = {"passes", "webp", "verify"}
+    dirs = [d for d in CACHE_ROOT.iterdir() if d.is_dir() and d.name not in special]
     dirs.sort(key=lambda d: d.stat().st_mtime, reverse=True)
     removed = 0
     freed_bytes = 0
@@ -580,20 +929,64 @@ def cmd_cache_gc(args: argparse.Namespace) -> None:
         shutil.rmtree(d, ignore_errors=True)
         removed += 1
         freed_bytes += sz
-    print(f"[lab cache-gc] Kept {min(len(dirs), args.keep)} entries, removed {removed} ({freed_bytes / (1024*1024):.1f} MiB freed).")
+
+    # Also prune old pass-cache directories (keep 4x args.keep prefix hashes)
+    p_removed = 0
+    if PASS_CACHE_ROOT.is_dir():
+        pdirs = [d for d in PASS_CACHE_ROOT.iterdir() if d.is_dir()]
+        pdirs.sort(key=lambda d: d.stat().st_mtime, reverse=True)
+        for d in pdirs[args.keep * 4 :]:
+            sz = sum(f.stat().st_size for f in d.rglob("*") if f.is_file())
+            shutil.rmtree(d, ignore_errors=True)
+            p_removed += 1
+            freed_bytes += sz
+
+    # Cap webp blob cache to 256 MiB by LRU mtime
+    w_removed = 0
+    webp_dir = CACHE_ROOT / "webp"
+    if webp_dir.is_dir():
+        wfiles = [f for f in webp_dir.iterdir() if f.is_file()]
+        wfiles.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+        total_w = 0
+        for f in wfiles:
+            st = f.stat()
+            total_w += st.st_size
+            if total_w > 256 * 1024 * 1024:
+                f.unlink(missing_ok=True)
+                w_removed += 1
+                freed_bytes += st.st_size
+
+    print(
+        f"[lab cache-gc] Kept {min(len(dirs), args.keep)} render sets; "
+        f"removed {removed} render sets, {p_removed} pass dirs, {w_removed} webp blobs "
+        f"({freed_bytes / (1024*1024):.1f} MiB freed)."
+    )
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--extra-dir", default=None, help="Extra native 1x PNG directory (defaults to ~/.cache/xbrz-crisp/suite50)")
+    ap.add_argument("--no-build", action="store_true", help="Skip auto-regenerating shaders/ when tools/src/*.inc changed")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_q = sub.add_parser("quick", help="Auto-build + pass-cached diff + exact (x,y) hotspot coordinates")
+    p_q.add_argument("--ref", default="HEAD")
+    p_q.add_argument("--top", type=int, default=15)
+    p_q.add_argument("--tol", type=int, default=0, help="Per-channel tolerance (default: 0 bit-exact)")
+    p_q.add_argument("--workers", type=int, default=1)
+    p_q.add_argument("--scene", default=None, help="Filter scenes containing substring")
+    p_q.add_argument("--1x", dest="only_1x", action="store_true", help="Report 1x decision-word tiles & spots only (skips 6x pass1/PNG completely)")
+    p_q.add_argument("--cards", default=None, help="Optional PNG path to save top hotspot 4-panel contact sheet")
+    p_q.add_argument("--cards-n", type=int, default=8)
+    p_q.set_defaults(func=cmd_quick)
 
     p_diff = sub.add_parser("diff", help="Cached pixel diff across all scenes vs git ref")
     p_diff.add_argument("--ref", default="HEAD")
     p_diff.add_argument("--top", type=int, default=15)
     p_diff.add_argument("--tol", type=int, default=0, help="Per-channel tolerance (default: 0 bit-exact)")
-    p_diff.add_argument("--workers", type=int, default=2)
+    p_diff.add_argument("--workers", type=int, default=1)
     p_diff.add_argument("--scene", default=None, help="Filter scenes containing substring")
+    p_diff.add_argument("--1x", dest="only_1x", action="store_true", help="Report 1x decision-word tiles only (skips 6x pass1/PNG completely)")
     p_diff.add_argument("--cards", default=None, help="Optional PNG path to save top hotspot 4-panel contact sheet")
     p_diff.add_argument("--cards-n", type=int, default=8)
     p_diff.set_defaults(func=cmd_diff)
@@ -601,15 +994,17 @@ def main() -> None:
     p_chk = sub.add_parser("check", help="ES 1.00/3.00 parity + Full D4 + Plain 4-pass check")
     p_chk.add_argument("--ref", default="HEAD")
     p_chk.add_argument("--full", action="store_true", help="Run Full D4 across all 55 scenes (default: 12 docs/img)")
-    p_chk.add_argument("--workers", type=int, default=2)
+    p_chk.add_argument("--workers", type=int, default=1)
     p_chk.set_defaults(func=cmd_check)
 
-    p_tr = sub.add_parser("trace", help="Dump 1x RGB/YCbCr neighborhood and decoded 5-pass words at (x, y)")
+    p_tr = sub.add_parser("trace", help="Dump 1x RGB/YCbCr neighborhood and decoded 5-pass words (zero-EGL via pass cache)")
     p_tr.add_argument("scene")
-    p_tr.add_argument("x", type=int)
-    p_tr.add_argument("y", type=int)
+    p_tr.add_argument("coords", nargs="*", help="Either `x y` or one or more `x,y` pairs (omit with --diff-only)")
     p_tr.add_argument("--ref", default=None, help="Optional git ref to compare decision words against")
+    p_tr.add_argument("--diff-only", action="store_true", help="Auto-trace pixels differing from --ref (default HEAD)")
+    p_tr.add_argument("--limit", type=int, default=12, help="Max pixels to dump with --diff-only")
     p_tr.add_argument("--radius", type=int, default=2)
+    p_tr.add_argument("--compact", action="store_true", help="Skip 5x5 RGB grid when tracing multiple coordinates")
     p_tr.set_defaults(func=cmd_trace)
 
     p_bi = sub.add_parser("bisect", help="Pinpoint first pass diverging from --ref at (x, y)")
@@ -626,7 +1021,7 @@ def main() -> None:
     p_bn.add_argument("--profiles", default="300,100", help="Comma-separated GLSL ES profiles (300,100)")
     p_bn.set_defaults(func=cmd_bench)
 
-    p_st = sub.add_parser("studio", help="Build offline Studio v4 HTML comparator")
+    p_st = sub.add_parser("studio", help="Build offline Studio v5 HTML comparator")
     p_st.add_argument("--ref", default="HEAD")
     p_st.add_argument("--preset", choices=("desktop", "compact", "full"), default="desktop")
     p_st.add_argument("--out", default=str(REPO_ROOT / "build" / "xbrz_crisp.studio.html"))
@@ -634,6 +1029,10 @@ def main() -> None:
     p_st.add_argument("--cand-label", default="Novo")
     p_st.add_argument("--title", default=None)
     p_st.add_argument("--desktop-budget", type=int, default=None)
+    p_st.add_argument("--fast-webp", action="store_true", help="Use fast lossless WebP (q=0, m=0) for rapid previews")
+    p_st.add_argument("--scenes-file", default=None, help="Optional declarative scenes JSON catalog")
+    p_st.add_argument("--spots-file", default=None, help="Optional round-specific autoSpots/notes JSON overlay")
+    p_st.add_argument("--encoding", choices=("b85", "b64"), default=None, help="Embedded WebP encoding (b85 default, or b64)")
     p_st.set_defaults(func=cmd_studio)
 
     p_gc = sub.add_parser("cache-gc", help="Prune old shader-hash cache directories under build/cache/")
@@ -641,6 +1040,8 @@ def main() -> None:
     p_gc.set_defaults(func=cmd_cache_gc)
 
     args = ap.parse_args()
+    if args.cmd != "bench":
+        os.environ.setdefault("GALLIVM_PERF", "nopt")
     args.func(args)
 
 

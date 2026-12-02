@@ -1,0 +1,285 @@
+[
+  {
+    "id": "gs1_village",
+    "cat": "gs",
+    "sceneId": "docs_gs_village",
+    "priority": true,
+    "title": "GS1 Vila",
+    "badge": "240×160",
+    "note": "Diagonal azul/verde (70,106), ponto SMALL (12,124)/(12,126), Isaac e curvas C1.",
+    "autoSpots": [
+      {"x": 70, "y": 106, "label": "Azul/Verde (70,106)"},
+      {"x": 12, "y": 124, "label": "Solto (12,124)"},
+      {"x": 12, "y": 126, "label": "Solto (12,126)"},
+      {"x": 124, "y": 82, "label": "Pescoço Isaac"}
+    ]
+  },
+  {
+    "id": "gs1_menu",
+    "cat": "gs",
+    "sceneId": "docs_gs_menu",
+    "priority": true,
+    "title": "GS1 Menu",
+    "badge": "240×160",
+    "note": "Olhos simétricos (14,10), ombros (12,14)/(19,14), Fireball R49 e sombras das letras.",
+    "autoSpots": [
+      {"x": 14, "y": 10, "label": "Olho E (14,10)"},
+      {"x": 12, "y": 14, "label": "Ombro E (12,14)"},
+      {"x": 19, "y": 14, "label": "Ombro D (19,14)"},
+      {"x": 27, "y": 63, "label": "Olho Isaac (27,63)"},
+      {"x": 125, "y": 37, "label": "Fireball R49"}
+    ]
+  },
+  {
+    "id": "gs1_battle",
+    "cat": "gs",
+    "sceneId": "docs_gs_battle",
+    "priority": true,
+    "title": "GS1 Batalha",
+    "badge": "240×160",
+    "note": "Batalha completa de Golden Sun 1 (HUD HP/PP, Slimes, Garet, Isaac, árvores).",
+    "autoSpots": [
+      {"x": 144, "y": 113, "label": "Cabelo (144,113)"},
+      {"x": 147, "y": 12, "label": "HP Isaac"},
+      {"x": 52, "y": 108, "label": "Olho Slime"}
+    ]
+  },
+  {
+    "id": "gs2_battle",
+    "cat": "gs",
+    "sceneId": "docs_gs2_battle",
+    "priority": true,
+    "title": "GS2 Batalha",
+    "badge": "240×160",
+    "note": "Batalha completa de Golden Sun 2 (espada, pixels soltos (167,75)/(168,77)/(167,77), armadura Isaac).",
+    "autoSpots": [
+      {"x": 149, "y": 109, "label": "Oliva (149,109)"},
+      {"x": 167, "y": 75, "label": "Solto (167,75)"},
+      {"x": 168, "y": 77, "label": "Solto (168,77)"},
+      {"x": 167, "y": 77, "label": "Solto (167,77)"},
+      {"x": 164, "y": 77, "label": "Espada (164,77)"},
+      {"x": 164, "y": 82, "label": "Espada (164,82)"}
+    ]
+  },
+  {
+    "id": "gs2_jp_overworld",
+    "cat": "gs",
+    "sceneId": "s50_gba_gs2_jp_snap",
+    "priority": true,
+    "title": "GS2 Overworld JP",
+    "badge": "GBA",
+    "note": "Rampa rosa (145,118), junção 4-cores (137,122), gema simétrica (140,112) e Jenna.",
+    "autoSpots": [
+      {"x": 145, "y": 118, "label": "Rampa (145,118)"},
+      {"x": 137, "y": 122, "label": "Solto (137,122)"},
+      {"x": 140, "y": 112, "label": "Gema (140,112)"},
+      {"x": 132, "y": 131, "label": "Jenna (132,131)"}
+    ]
+  },
+  {
+    "id": "gs1_title",
+    "cat": "gs",
+    "sceneId": "s50_gba_gs1_title",
+    "priority": false,
+    "title": "GS1 Título",
+    "badge": "GBA",
+    "note": "Tela título de Golden Sun 1 (logo CAMELOT e emblema).",
+    "autoSpots": [
+      {"x": 151, "y": 147, "label": "'C' CAMELOT"}
+    ]
+  },
+  {
+    "id": "gs2_title",
+    "cat": "gs",
+    "sceneId": "s50_gba_gs2_title",
+    "priority": true,
+    "title": "GS2 Título",
+    "badge": "GBA",
+    "note": "Tela título de Golden Sun 2 (Roda Dourada e logo).",
+    "autoSpots": [
+      {"x": 56, "y": 19, "label": "(56,19)"},
+      {"x": 64, "y": 38, "label": "(64,38)"},
+      {"x": 78, "y": 52, "label": "(78,52)"}
+    ]
+  },
+  {
+    "id": "dbz_title",
+    "cat": "other",
+    "sceneId": "docs_dbz_title",
+    "priority": true,
+    "title": "DBZ: Buu's Fury — Título",
+    "badge": "GBA",
+    "note": "Diagonais 2:1 restauradas (32,122)/(94,84)/(36,56), solto (43,95) e verde (26,135).",
+    "autoSpots": [
+      {"x": 32, "y": 122, "label": "Oliva (32,122)"},
+      {"x": 94, "y": 84, "label": "Bege (94,84)"},
+      {"x": 36, "y": 56, "label": "Diag (36,56)"},
+      {"x": 43, "y": 95, "label": "Solto (43,95)"},
+      {"x": 26, "y": 135, "label": "Verde (26,135)"},
+      {"x": 105, "y": 151, "label": "Preto (105,151)"}
+    ]
+  },
+  {
+    "id": "dbz_snake",
+    "cat": "other",
+    "sceneId": "docs_dbz_snake",
+    "priority": true,
+    "title": "DBZ: Snake Way",
+    "badge": "GBA",
+    "note": "Sr. Kaioh e contorno do Goku sobre o céu azul.",
+    "autoSpots": [
+      {"x": 73, "y": 78, "label": "Sr. Kaioh (73,78)"},
+      {"x": 64, "y": 112, "label": "Contorno (64,112)"}
+    ]
+  },
+  {
+    "id": "ffta",
+    "cat": "other",
+    "sceneId": "docs_ffta",
+    "priority": true,
+    "title": "FFTA",
+    "badge": "GBA",
+    "note": "Diagonal escura do telhado (148,64), caule (111,13) e garoto com pá.",
+    "autoSpots": [
+      {"x": 148, "y": 64, "label": "Telhado (148,64)"},
+      {"x": 111, "y": 13, "label": "Caule (111,13)"},
+      {"x": 153, "y": 31, "label": "Canto (153,31)"},
+      {"x": 162, "y": 69, "label": "Garoto (162,69)"}
+    ]
+  },
+  {
+    "id": "tf4_ship",
+    "cat": "other",
+    "sceneId": "micro_tf4_ship",
+    "priority": true,
+    "title": "Thunder Force IV — Nave",
+    "badge": "Micro",
+    "note": "Soltos (53,28)/(56,27)/(57,26)/(74,30), faixa (55,26) e junção laranja (53,27).",
+    "autoSpots": [
+      {"x": 53, "y": 28, "label": "Solto (53,28)"},
+      {"x": 56, "y": 27, "label": "Solto (56,27)"},
+      {"x": 57, "y": 26, "label": "Solto (57,26)"},
+      {"x": 55, "y": 26, "label": "Faixa (55,26)"},
+      {"x": 53, "y": 27, "label": "Laranja (53,27)"},
+      {"x": 74, "y": 30, "label": "Solto (74,30)"}
+    ]
+  },
+  {
+    "id": "bats_3",
+    "cat": "other",
+    "sceneId": "s50_bats_1x",
+    "priority": false,
+    "title": "3 Morcegos — Coerência",
+    "badge": "Micro",
+    "note": "Os 3 morcegos têm a asa direita 100% coerente e a curva interna (23,14) preservada.",
+    "autoSpots": [
+      {"x": 23, "y": 14, "label": "(23,14)"}
+    ]
+  },
+  {
+    "id": "metroid_zm",
+    "cat": "other",
+    "sceneId": "s50_gba_metroid_z",
+    "priority": false,
+    "title": "Metroid: Zero Mission",
+    "badge": "GBA",
+    "note": "THIN órfã (45,150) e degrau LONG4 (96,123).",
+    "autoSpots": [
+      {"x": 45, "y": 150, "label": "THIN (45,150)"},
+      {"x": 96, "y": 123, "label": "LONG4 (96,123)"}
+    ]
+  },
+  {
+    "id": "mc_kiosk",
+    "cat": "other",
+    "sceneId": "docs_mc_kiosk",
+    "priority": false,
+    "title": "Zelda: Minish Cap Kiosk",
+    "badge": "GBA",
+    "note": "Chapéu do Link e degrau 3:1 na guia (7,120).",
+    "autoSpots": [
+      {"x": 7, "y": 120, "label": "Guia (7,120)"}
+    ]
+  },
+  {
+    "id": "mc_eu",
+    "cat": "other",
+    "sceneId": "docs_mc_eu",
+    "priority": true,
+    "title": "Zelda: Minish Cap",
+    "badge": "GBA",
+    "note": "Sobrancelha (124,68)/(122,68), cabelo (120,69), cinto (121,75) e coração (7,12).",
+    "autoSpots": [
+      {"x": 124, "y": 68, "label": "Sobrancelha D (124,68)"},
+      {"x": 122, "y": 68, "label": "Sobrancelha E (122,68)"},
+      {"x": 120, "y": 69, "label": "Cabelo (120,69)"},
+      {"x": 121, "y": 75, "label": "Cinto (121,75)"},
+      {"x": 7, "y": 12, "label": "Coração (7,12)"}
+    ]
+  },
+  {
+    "id": "kof98_gauge",
+    "cat": "other",
+    "sceneId": "micro_kof98_gauge",
+    "priority": false,
+    "title": "KOF '98 — Gauge 50% Mesh",
+    "badge": "Neo Geo",
+    "note": "Malha 50% (Regra 46) 100% quadrada até bordas e cantos.",
+    "autoSpots": []
+  },
+  {
+    "id": "cv_aria",
+    "cat": "other",
+    "sceneId": "docs_cv_aria",
+    "priority": true,
+    "title": "Castlevania: Aria of Sorrow",
+    "badge": "GBA",
+    "note": "Cinto (54,93), pixels azuis (48,92)/(45,94), 3 morcegos (68,113)/(100,114) e HUD (18,20).",
+    "autoSpots": [
+      {"x": 54, "y": 93, "label": "Cinto (54,93)"},
+      {"x": 48, "y": 92, "label": "Azul BR (48,92)"},
+      {"x": 45, "y": 94, "label": "Azul TL (45,94)"},
+      {"x": 68, "y": 113, "label": "Morcego E (68,113)"},
+      {"x": 100, "y": 114, "label": "Morcego D (100,114)"},
+      {"x": 18, "y": 20, "label": "HUD (18,20)"}
+    ]
+  },
+  {
+    "id": "tales",
+    "cat": "other",
+    "sceneId": "docs_tales",
+    "priority": true,
+    "title": "Tales of Phantasia",
+    "badge": "GBA",
+    "note": "Simetria da gola (132,90), soltos (134,81)/(133,80) e junção 4-cores (136,71).",
+    "autoSpots": [
+      {"x": 132, "y": 90, "label": "Gola (132,90)"},
+      {"x": 134, "y": 81, "label": "Solto TL (134,81)"},
+      {"x": 133, "y": 80, "label": "Solto BR (133,80)"},
+      {"x": 136, "y": 71, "label": "Solto BL (136,71)"}
+    ]
+  },
+  {
+    "id": "fire_emblem",
+    "cat": "other",
+    "sceneId": "s50_gba_fire_emblem",
+    "priority": false,
+    "title": "Fire Emblem",
+    "badge": "GBA",
+    "note": "Arco simétrico (131,57), diagonal branca (134,60) e cavalo/armadura.",
+    "autoSpots": [
+      {"x": 131, "y": 57, "label": "(131,57)"},
+      {"x": 134, "y": 60, "label": "(134,60)"}
+    ]
+  },
+  {
+    "id": "md_ps4",
+    "cat": "other",
+    "sceneId": "s50_md_ps4",
+    "priority": false,
+    "title": "Phantasy Star IV",
+    "badge": "Mega Drive",
+    "note": "Pedras e folhagem de alta complexidade.",
+    "autoSpots": []
+  }
+]

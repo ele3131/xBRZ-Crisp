@@ -723,25 +723,43 @@ def render_pass(pass_name: str, backend: str) -> str:
         return text.rstrip("\n") + "\n\n#endif\n"
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("outdir", nargs="?", default=os.path.join(ROOT, "shaders"), help="Output shaders directory")
-    args = ap.parse_args()
-
-    slang_dir = os.path.join(args.outdir, "shaders_slang", "edge-smoothing", "xbrz", "shaders", "xbrz-crisp")
-    glsl_dir = os.path.join(args.outdir, "shaders_glsl", "xbrz", "shaders", "xbrz-crisp")
+def build_all(outdir: str | None = None, quiet: bool = False) -> list[str]:
+    """Generate Slang and GLSL shaders, writing only files whose content changed. Returns list of changed pass names."""
+    target = outdir or os.path.join(ROOT, "shaders")
+    slang_dir = os.path.join(target, "shaders_slang", "edge-smoothing", "xbrz", "shaders", "xbrz-crisp")
+    glsl_dir = os.path.join(target, "shaders_glsl", "xbrz", "shaders", "xbrz-crisp")
     os.makedirs(slang_dir, exist_ok=True)
     os.makedirs(glsl_dir, exist_ok=True)
 
+    changed: list[str] = []
     for p in PASSES:
-        sp = os.path.join(slang_dir, f"xbrz-crisp-{p}.slang")
-        gp = os.path.join(glsl_dir, f"xbrz-crisp-{p}.glsl")
-        with open(sp, "w", encoding="utf-8") as f:
-            f.write(render_pass(p, "slang"))
-        with open(gp, "w", encoding="utf-8") as f:
-            f.write(render_pass(p, "glsl"))
-        print(sp)
-        print(gp)
+        pass_changed = False
+        for path, backend in (
+            (os.path.join(slang_dir, f"xbrz-crisp-{p}.slang"), "slang"),
+            (os.path.join(glsl_dir, f"xbrz-crisp-{p}.glsl"), "glsl"),
+        ):
+            content = render_pass(p, backend)
+            old = None
+            if os.path.isfile(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    old = f.read()
+            if old != content:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(content)
+                pass_changed = True
+            if not quiet:
+                print(path)
+        if pass_changed:
+            changed.append(p)
+    return changed
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("outdir", nargs="?", default=os.path.join(ROOT, "shaders"), help="Output shaders directory")
+    ap.add_argument("--quiet", action="store_true", help="Suppress per-file output")
+    args = ap.parse_args()
+    build_all(args.outdir, quiet=args.quiet)
 
 
 if __name__ == "__main__":

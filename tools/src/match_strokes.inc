@@ -336,7 +336,10 @@ vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSide
         continue;
       }
     }
-    if (dot(isLine45(rS), oppM) < 0.5) continue;
+    bool nwOpp21 = FLAG(nw, BIT_LINE) > 0.5 && (FLAG(nw, BIT_SHALLOW) > 0.5) != isSh && (FLAG(nw, BIT_STEEP) > 0.5) == isSh
+                && FLAG(nw, BIT_LONG3) + FLAG(nw, BIT_LONG4) < 0.5;
+    bool nwIs45 = dot(isLine45(rS), oppM) >= 0.5;
+    if (!nwIs45 && !nwOpp21) continue;
     vec2 extOff = nbrOff - othOff;
     vec3 Nc = cardColor(nbrOff), Xc = diagColor(extOff);
     float dEXSq = distSqY(nE, Xc), dNXSq = distSqY(Nc, Xc);
@@ -345,13 +348,14 @@ vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSide
     bool ok = false;
     if (nwPaintsE)
     {
-      if (!ePaintsN && dEXSq >= SQ255(XBRZ_SAME_M)
+      if (!ePaintsN && (dEXSq >= SQ255(XBRZ_SAME_M) || (nwIs45 && distSqY(cardColor(othOff), Xc) >= SQ255(XBRZ_SAME_M)))
           && dot(pairSq, m) >= mincSq && dot(minCornerSq, m) >= SQ255(XBRZ_JUNC4))
         ok = true;
-      else if (dot(pairSq, m) < SQ255(XBRZ_SAME_M) && dEXSq < SQ255(XBRZ_SAME_M)
-               && dNXSq >= SQ255(XBRZ_SAME_M) && dNXSq > dEXSq)
+      else if (nwIs45 && dot(pairSq, m) < SQ255(XBRZ_SAME_M) && dNXSq >= SQ255(XBRZ_SAME_M)
+               && ((dEXSq < SQ255(XBRZ_SAME_M) && dNXSq > dEXSq)
+                   || (dEXSq > max(sideSq(nbrOff), dNXSq) && sideSq(nbrOff) >= SQ255(XBRZ_SAME_M))))
         ok = true;
-      else if (can48a && ePaintsN)
+      else if (nwIs45 && can48a && ePaintsN)
       {
         float dASq = sideSq(nbrOff);
         if (dASq >= SQ255(XBRZ_SAME_M) && dASq < SQ255(XBRZ_SHADE48)
@@ -360,7 +364,7 @@ vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSide
           ok = true;
       }
     }
-    else
+    else if (nwIs45)
     {
       if (dot(pairSq, m) < SQ255(XBRZ_SAME_M) && dNXSq >= SQ255(XBRZ_SAME_M) && dNXSq > dEXSq)
         ok = true;
