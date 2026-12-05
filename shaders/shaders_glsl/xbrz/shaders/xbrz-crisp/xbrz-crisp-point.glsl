@@ -146,7 +146,7 @@ vec2 gSrcInv = vec2(0.0), gSrcMax = vec2(0.0);
 #define eq(a,b)  ((a) == (b))
 #define neq(a,b) ((a) != (b))
 // small epsilon on jg vs fk so exact floating-point ties don't break arbitrarily due to FMA/reassociation
-const float TIE_EPS = 1e-4;
+const float POINT_TIE_EPS = 1e-4;
 
 // Rec. 2020 luma weights and chroma difference scales, shared across passes
 const vec3 LUMA_W = vec3(0.2627, 0.6780, 0.0593);
@@ -177,6 +177,13 @@ float SQ255(float x)
 }
 // FP16-safe division guard (> 6.1e-5 smallest FP16 normal) so FTZ GPUs never produce NaN
 const float SAFE_EPS = 1e-4;
+// FP16-safe tie epsilon under !GL_FRAGMENT_PRECISION_HIGH (1e-5 flushes to 0 in FP16 FTZ;
+// keeping 1e-5 in FP32 preserves exact parity on 183 active cut boundaries across the 55-scene suite).
+#if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
+const float TIE_EPS = 1e-4;
+#else
+const float TIE_EPS = 1e-5;
+#endif
 
 bool withinY255(vec3 a, vec3 b, float lim)
 {
@@ -197,7 +204,7 @@ vec4 geomRamp4(vec4 a2, vec4 b2, vec4 c2, float relLim, float absLim255)
   vec4 diff2 = a2 - b2;
   vec4 safeC2 = max(c2, vec4(SAFE_EPS));
   vec4 mono = vec4(lessThan(abs(diff2), c2));
-  vec4 perpSq = max(vec4(0.0), 0.5 * (a2 + b2) - 0.25 * c2 - (diff2 * diff2) / (4.0 * safeC2));
+  vec4 perpSq = max(vec4(0.0), 0.5 * (a2 + b2) - 0.25 * c2 - 0.25 * diff2 * (diff2 / safeC2));
   vec4 limSq = min(vec4(SQ255(absLim255)), (relLim * relLim) * c2);
   return mono * vec4(lessThanEqual(perpSq, limSq));
 }
@@ -708,13 +715,13 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
   float jg = sJG.x + sJG.y + sJG.z + sJG.w + (4.0 * sDiag.x);
   float fk = sFK.x + sFK.y + sFK.z + sFK.w + (4.0 * sDiag.y);
   bool eqFG = eq(kf, kg), eqFJ = eq(kf, kj), eqJK = eq(kj, kk), eqGK = eq(kg, kk);
-  if (jg + TIE_EPS < fk)
+  if (jg + POINT_TIE_EPS < fk)
   {
     int t = (DOM_E * jg < fk) ? BLEND_DOMINANT : BLEND_NORMAL;
     if (!eqFG && !eqFJ) r.x = t;
     if (!eqJK && !eqGK) r.w = t;
   }
-  else if (fk + TIE_EPS < jg)
+  else if (fk + POINT_TIE_EPS < jg)
   {
     int t = (DOM_E * fk < jg) ? BLEND_DOMINANT : BLEND_NORMAL;
     if (!eqFG && !eqGK) r.y = t;

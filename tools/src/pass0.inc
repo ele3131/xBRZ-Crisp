@@ -20,8 +20,6 @@
 #define STEEP_E XBRZ_STEEP
 #endif
 #define EQUAL_COLOR_TOLERANCE (TOL_E / 255.0)
-// two distances closer than this are a tie (the float colors of equal integer steps differ in the last bits)
-#define TIE_EPS 1e-5
 
 // The decision of each corner of E (x top-left, y top-right, z bottom-right, w bottom-left);
 // bit layout and BLEND/FLAG macros live in bits.inc. The candidate colors of corners x, y, z, w
@@ -1005,7 +1003,11 @@ void main()
     return;
   }
 
+#if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
+  tolSq = max(SQ255(TOL_E), SAFE_EPS);
+#else
   tolSq = SQ255(TOL_E);
+#endif
   diagSq = SQ255(XBRZ_DIAG);
 
   // pre-convert the 5x5 neighborhood once to linear YCbCr so every downstream color comparison is a pure dot()
@@ -1063,7 +1065,7 @@ void main()
   if (blendResult.y >= BLEND_NORMAL) { ivec4 nb = strongClean.y > 0.5 ? nbrBlend : blendResult; res.y += xbrzCorner(blendResult.y, nb.x, nb.z, min(dEB, dEF), pairSq.y, D, A, H, E, B, I, F, C, N_p2_p1, N_m1_m2); }
 
   vec4 second = vec4(pickSecond(dED, dEB, D, B), pickSecond(dEB, dEF, B, F), pickSecond(dEF, dEH, F, H), pickSecond(dEH, dED, H, D));
-  res += 8.0 * second;
+  res += 8.0 * second * vec4(greaterThan(blendResult, ivec4(0)));
 
   // ============================================================================================
   // the rules, in order

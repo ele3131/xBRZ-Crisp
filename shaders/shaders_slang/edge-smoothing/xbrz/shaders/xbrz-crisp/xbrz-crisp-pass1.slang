@@ -153,7 +153,7 @@ void main()
   vec3 scK = vScK.xyz;
   float scArea = vScK.w;
   ivec2 maxOrig = ivec2(ORIG_SIZE.xy) - ivec2(1);
-  ivec2 ipx = clamp(ivec2(vPx), ivec2(0), maxOrig);
+  ivec2 ipx = clamp(ivec2(floor(vPx)), ivec2(0), maxOrig);
 
   vec4 rawInfo = INFO_CENTER;
 
@@ -164,7 +164,7 @@ void main()
     return;
   }
 
-  vec2 pos = fract(vPx) - vec2(0.5, 0.5);
+  vec2 pos = clamp(vPx - vec2(ipx), vec2(0.0), vec2(1.0)) - vec2(0.5);
   // Vectorized exact signed distance (pre-scaled by INV_SQRT2) for all 4 corners in canonical BR frame
   vec4 px = vec4(-pos.x, -pos.y,  pos.x,  pos.y);
   vec4 py = vec4(-pos.y,  pos.x,  pos.y, -pos.x);
@@ -355,7 +355,7 @@ void main()
   MP float nArc = dot(actArc, vec4(1.0));
   if (nArc > 0.0)
   {
-    MP float scArc = scK.x * 1.4142135623730951;
+    float scArc = scK.x * 1.4142135623730951;
     MP vec4 rArc = mix(max(vec4(0.05), 1.0 - INV_SQRT2 * tip), vec4(0.5), act45);
     if (nArc < 1.5)
     {

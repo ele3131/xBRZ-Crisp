@@ -251,7 +251,7 @@ void main()
   MP float nArc = dot(actArc, vec4(1.0));
   if (nArc > 0.0)
   {
-    MP float scArc = scK.x * 1.4142135623730951;
+    float scArc = scK.x * 1.4142135623730951;
     MP vec4 rArc = mix(max(vec4(0.05), 1.0 - INV_SQRT2 * tip), vec4(0.5), act45);
     if (nArc < 1.5)
     {

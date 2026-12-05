@@ -228,8 +228,7 @@ vec4 pruneIso45(vec4 res, vec4 pairSq, vec4 maxCornerSq)
     float pSq = dot(pairSq, m);
     if (pSq < SQ255(50.0) || BLEND(wx) > 0.5) continue;
     float aSq = c.x > 0.0 ? sFSq : sDSq, bSq = c.y > 0.0 ? sHSq : sBSq;
-    float diffSq = aSq - bSq;
-    if (pSq >= SQ255(90.0) && dEXSq >= SQ255(100.0) && diffSq * diffSq <= (2.0 * SQ255(5.0)) * (aSq + bSq))
+    if (pSq >= SQ255(90.0) && dEXSq >= SQ255(100.0) && abs(sqrt(aSq) - sqrt(bSq)) <= (5.0 / 255.0))
     {
       res = mix(res, vec4(0.0), m);
       continue;
@@ -277,8 +276,7 @@ vec4 tieRamp(vec4 res, vec4 m39)
     if (!tie)
     {
       float aSq = c.x > 0.0 ? sFSq : sDSq, bSq = c.y > 0.0 ? sHSq : sBSq;
-      float dSq39 = aSq - bSq;
-      tie = dSq39 * dSq39 < (4.0 * SQ255(0.5)) * max(aSq, bSq);
+      tie = abs(sqrt(aSq) - sqrt(bSq)) < (0.5 / 255.0);
     }
     if (tie) res = mix(res, vec4(0.0), m);
   }

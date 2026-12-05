@@ -24,7 +24,7 @@
 #define eq(a,b)  ((a) == (b))
 #define neq(a,b) ((a) != (b))
 // small epsilon on jg vs fk so exact floating-point ties don't break arbitrarily due to FMA/reassociation
-const float TIE_EPS = 1e-4;
+const float POINT_TIE_EPS = 1e-4;
 
 @include "color.inc"
 
@@ -126,13 +126,13 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
   float jg = sJG.x + sJG.y + sJG.z + sJG.w + (4.0 * sDiag.x);
   float fk = sFK.x + sFK.y + sFK.z + sFK.w + (4.0 * sDiag.y);
   bool eqFG = eq(kf, kg), eqFJ = eq(kf, kj), eqJK = eq(kj, kk), eqGK = eq(kg, kk);
-  if (jg + TIE_EPS < fk)
+  if (jg + POINT_TIE_EPS < fk)
   {
     int t = (DOM_E * jg < fk) ? BLEND_DOMINANT : BLEND_NORMAL;
     if (!eqFG && !eqFJ) r.x = t;
     if (!eqJK && !eqGK) r.w = t;
   }
-  else if (fk + TIE_EPS < jg)
+  else if (fk + POINT_TIE_EPS < jg)
   {
     int t = (DOM_E * fk < jg) ? BLEND_DOMINANT : BLEND_NORMAL;
     if (!eqFG && !eqGK) r.y = t;

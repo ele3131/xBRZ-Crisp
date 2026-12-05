@@ -597,8 +597,6 @@ vec2 gSrcInv = vec2(0.0), gSrcMax = vec2(0.0);
 #define STEEP_E XBRZ_STEEP
 #endif
 #define EQUAL_COLOR_TOLERANCE (TOL_E / 255.0)
-// two distances closer than this are a tie (the float colors of equal integer steps differ in the last bits)
-#define TIE_EPS 1e-5
 
 // The decision of each corner of E (x top-left, y top-right, z bottom-right, w bottom-left);
 // bit layout and BLEND/FLAG macros live in bits.inc. The candidate colors of corners x, y, z, w
@@ -700,6 +698,13 @@ float SQ255(float x)
 }
 // FP16-safe division guard (> 6.1e-5 smallest FP16 normal) so FTZ GPUs never produce NaN
 const float SAFE_EPS = 1e-4;
+// FP16-safe tie epsilon under !GL_FRAGMENT_PRECISION_HIGH (1e-5 flushes to 0 in FP16 FTZ;
+// keeping 1e-5 in FP32 preserves exact parity on 183 active cut boundaries across the 55-scene suite).
+#if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
+const float TIE_EPS = 1e-4;
+#else
+const float TIE_EPS = 1e-5;
+#endif
 
 bool withinY255(vec3 a, vec3 b, float lim)
 {
@@ -720,7 +725,7 @@ vec4 geomRamp4(vec4 a2, vec4 b2, vec4 c2, float relLim, float absLim255)
   vec4 diff2 = a2 - b2;
   vec4 safeC2 = max(c2, vec4(SAFE_EPS));
   vec4 mono = vec4(lessThan(abs(diff2), c2));
-  vec4 perpSq = max(vec4(0.0), 0.5 * (a2 + b2) - 0.25 * c2 - (diff2 * diff2) / (4.0 * safeC2));
+  vec4 perpSq = max(vec4(0.0), 0.5 * (a2 + b2) - 0.25 * c2 - 0.25 * diff2 * (diff2 / safeC2));
   vec4 limSq = min(vec4(SQ255(absLim255)), (relLim * relLim) * c2);
   return mono * vec4(lessThanEqual(perpSq, limSq));
 }
@@ -1666,7 +1671,11 @@ void main()
     return;
   }
 
+#if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
+  tolSq = max(SQ255(TOL_E), SAFE_EPS);
+#else
   tolSq = SQ255(TOL_E);
+#endif
   diagSq = SQ255(XBRZ_DIAG);
 
   // pre-convert the 5x5 neighborhood once to linear YCbCr so every downstream color comparison is a pure dot()
@@ -1724,7 +1733,7 @@ void main()
   if (blendResult.y >= BLEND_NORMAL) { ivec4 nb = strongClean.y > 0.5 ? nbrBlend : blendResult; res.y += xbrzCorner(blendResult.y, nb.x, nb.z, min(dEB, dEF), pairSq.y, D, A, H, E, B, I, F, C, N_p2_p1, N_m1_m2); }
 
   vec4 second = vec4(pickSecond(dED, dEB, D, B), pickSecond(dEB, dEF, B, F), pickSecond(dEF, dEH, F, H), pickSecond(dEH, dED, H, D));
-  res += 8.0 * second;
+  res += 8.0 * second * vec4(greaterThan(blendResult, ivec4(0)));
 
   // ============================================================================================
   // the rules, in order

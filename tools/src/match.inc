@@ -9,7 +9,6 @@
 @include "match_geom.inc"
 @include "hold28.inc"
 
-#define TIE_EPS 1e-5     // matches pass 0: equal integer color steps can differ in the last float bits
 #define XBRZ_SAME_M 15.0 // two pixels within this are one color (sameColor of the resolve pass); rule 41
 
 // ---- Rule 26: matching corners ----
@@ -98,8 +97,8 @@ vec3 at3x3(vec2 o)
 // sqrt(a) + sqrt(b) < k * sqrt(c)  <=>  t = k^2*c - a - b > 0 && 4*a*b < t^2
 vec4 triLt4(vec4 a, vec4 b, float k2, vec4 c)
 {
-  vec4 t = k2 * c - a - b;
-  return vec4(greaterThan(t, vec4(0.0))) * vec4(lessThan(4.0 * a * b, t * t));
+  vec4 t = 16.0 * (k2 * c - a - b);
+  return vec4(greaterThan(t, vec4(0.0))) * vec4(lessThan(4.0 * (16.0 * a) * (16.0 * b), t * t));
 }
 vec4 triGe4(vec4 a, vec4 b, float k2, vec4 c)
 {
@@ -107,8 +106,8 @@ vec4 triGe4(vec4 a, vec4 b, float k2, vec4 c)
 }
 bool triGt(float a, float b, float k2, float c)
 {
-  float t = k2 * c - a - b;
-  return t < 0.0 || 4.0 * a * b > t * t;
+  float t = 16.0 * (k2 * c - a - b);
+  return t < 0.0 || 4.0 * (16.0 * a) * (16.0 * b) > t * t;
 }
 
 bool pickSecSq(float dPri, float dSec, vec3 cPri, vec3 cSec)

@@ -215,6 +215,13 @@ float SQ255(float x)
 }
 // FP16-safe division guard (> 6.1e-5 smallest FP16 normal) so FTZ GPUs never produce NaN
 const float SAFE_EPS = 1e-4;
+// FP16-safe tie epsilon under !GL_FRAGMENT_PRECISION_HIGH (1e-5 flushes to 0 in FP16 FTZ;
+// keeping 1e-5 in FP32 preserves exact parity on 183 active cut boundaries across the 55-scene suite).
+#if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
+const float TIE_EPS = 1e-4;
+#else
+const float TIE_EPS = 1e-5;
+#endif
 
 bool withinY255(vec3 a, vec3 b, float lim)
 {
@@ -235,7 +242,7 @@ vec4 geomRamp4(vec4 a2, vec4 b2, vec4 c2, float relLim, float absLim255)
   vec4 diff2 = a2 - b2;
   vec4 safeC2 = max(c2, vec4(SAFE_EPS));
   vec4 mono = vec4(lessThan(abs(diff2), c2));
-  vec4 perpSq = max(vec4(0.0), 0.5 * (a2 + b2) - 0.25 * c2 - (diff2 * diff2) / (4.0 * safeC2));
+  vec4 perpSq = max(vec4(0.0), 0.5 * (a2 + b2) - 0.25 * c2 - 0.25 * diff2 * (diff2 / safeC2));
   vec4 limSq = min(vec4(SQ255(absLim255)), (relLim * relLim) * c2);
   return mono * vec4(lessThanEqual(perpSq, limSq));
 }
@@ -318,7 +325,6 @@ vec4 dropCross28(vec4 pair, vec4 sec, vec3 E, vec3 A, vec3 B, vec3 C, vec3 D, ve
                    vec4(lessThan(abs(hE - hN), vec4(0.5))) * tie);
   return pair * whole;
 }
-#define TIE_EPS 1e-5     // matches pass 0: equal integer color steps can differ in the last float bits
 #define XBRZ_SAME_M 15.0 // two pixels within this are one color (sameColor of the resolve pass); rule 41
 
 // ---- Rule 26: matching corners ----
@@ -407,8 +413,8 @@ vec3 at3x3(vec2 o)
 // sqrt(a) + sqrt(b) < k * sqrt(c)  <=>  t = k^2*c - a - b > 0 && 4*a*b < t^2
 vec4 triLt4(vec4 a, vec4 b, float k2, vec4 c)
 {
-  vec4 t = k2 * c - a - b;
-  return vec4(greaterThan(t, vec4(0.0))) * vec4(lessThan(4.0 * a * b, t * t));
+  vec4 t = 16.0 * (k2 * c - a - b);
+  return vec4(greaterThan(t, vec4(0.0))) * vec4(lessThan(4.0 * (16.0 * a) * (16.0 * b), t * t));
 }
 vec4 triGe4(vec4 a, vec4 b, float k2, vec4 c)
 {
@@ -416,8 +422,8 @@ vec4 triGe4(vec4 a, vec4 b, float k2, vec4 c)
 }
 bool triGt(float a, float b, float k2, float c)
 {
-  float t = k2 * c - a - b;
-  return t < 0.0 || 4.0 * a * b > t * t;
+  float t = 16.0 * (k2 * c - a - b);
+  return t < 0.0 || 4.0 * (16.0 * a) * (16.0 * b) > t * t;
 }
 
 bool pickSecSq(float dPri, float dSec, vec3 cPri, vec3 cSec)
@@ -1196,8 +1202,7 @@ vec4 pruneIso45(vec4 res, vec4 pairSq, vec4 maxCornerSq)
     float pSq = dot(pairSq, m);
     if (pSq < SQ255(50.0) || BLEND(wx) > 0.5) continue;
     float aSq = c.x > 0.0 ? sFSq : sDSq, bSq = c.y > 0.0 ? sHSq : sBSq;
-    float diffSq = aSq - bSq;
-    if (pSq >= SQ255(90.0) && dEXSq >= SQ255(100.0) && diffSq * diffSq <= (2.0 * SQ255(5.0)) * (aSq + bSq))
+    if (pSq >= SQ255(90.0) && dEXSq >= SQ255(100.0) && abs(sqrt(aSq) - sqrt(bSq)) <= (5.0 / 255.0))
     {
       res = mix(res, vec4(0.0), m);
       continue;
@@ -1245,8 +1250,7 @@ vec4 tieRamp(vec4 res, vec4 m39)
     if (!tie)
     {
       float aSq = c.x > 0.0 ? sFSq : sDSq, bSq = c.y > 0.0 ? sHSq : sBSq;
-      float dSq39 = aSq - bSq;
-      tie = dSq39 * dSq39 < (4.0 * SQ255(0.5)) * max(aSq, bSq);
+      tie = abs(sqrt(aSq) - sqrt(bSq)) < (0.5 / 255.0);
     }
     if (tie) res = mix(res, vec4(0.0), m);
   }

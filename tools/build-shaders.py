@@ -159,14 +159,12 @@ void main()
     vec2 sc = OutputSize / origIn;
     float scArea = (sc.x * sc.y) * 0.7071067811865475;
     float sx2 = sc.x * sc.x, sy2 = sc.y * sc.y;
-#if __VERSION__ >= 300
     TEX0 = vec4(TexCoord.xy * TextureSize, sc);
-#else
-    TEX0 = vec4(TexCoord.xy, sc);
+#if __VERSION__ < 300
     vec2 srcInv = 1.0 / TextureSize;
     vec2 origInv = 1.0 / origTex;
     TEX2 = vec4(srcInv, origInv);
-    TEX3 = vec4((origIn - 0.5) * origInv, TextureSize * origInv);
+    TEX3 = vec4(origIn - vec2(1.0), (origIn - 0.5) * origInv);
 #endif
     TEX1 = vec4(scArea * inversesqrt(vec3(sx2 + sy2, 4.0 * sx2 + sy2, sx2 + 4.0 * sy2)), scArea);
 }
@@ -198,9 +196,6 @@ out COMPAT_PRECISION vec4 FragColor;
 precision highp int;
 #endif
 
-uniform COMPAT_PRECISION vec2 OutputSize;
-uniform COMPAT_PRECISION vec2 TextureSize;
-uniform COMPAT_PRECISION vec2 InputSize;
 uniform sampler2D Texture;
 COMPAT_VARYING vec4 TEX0;
 COMPAT_VARYING vec4 TEX1;
@@ -446,8 +441,8 @@ layout(set = 0, binding = 3) uniform sampler2D xbrz_crisp_refpass;
   vec3 scK = vScK.xyz;
   float scArea = vScK.w;
   ivec2 maxOrig = ivec2(ORIG_SIZE.xy) - ivec2(1);
-  ivec2 ipx = clamp(ivec2(vPx), ivec2(0), maxOrig);""",
-            "@PASS1_POS@": """  vec2 pos = fract(vPx) - vec2(0.5, 0.5);""",
+  ivec2 ipx = clamp(ivec2(floor(vPx)), ivec2(0), maxOrig);""",
+            "@PASS1_POS@": """  vec2 pos = clamp(vPx - vec2(ipx), vec2(0.0), vec2(1.0)) - vec2(0.5);""",
         }
 
     vtx = glsl_vertex("TexCoord.xy")
@@ -634,19 +629,17 @@ vec2 coord = vec2(0.0), ocoord = vec2(0.0), c0 = vec2(0.0);
 //#crisp{{
 // the point pass (four passes back: pass 0, the resolve pass and the match pass come between), whose color is xBRZ's input: the original image unless other shaders run before xBRZ
 uniform sampler2D PassPrev4Texture;
-uniform COMPAT_PRECISION vec2 PassPrev4TextureSize;
+#if __VERSION__ >= 300
 uniform COMPAT_PRECISION vec2 PassPrev4InputSize;
-#define OUT_SIZE OutputSize
-#define ORIG_TEX_SIZE PassPrev4TextureSize
 #define ORIG_INPUT_SIZE PassPrev4InputSize
+#endif
 //#crisp}}
 //#plain // the point pass (three passes back: pass 0 and the resolve pass come between), whose color is xBRZ's input: the original image unless other shaders run before xBRZ
 //#plain uniform sampler2D PassPrev3Texture;
-//#plain uniform COMPAT_PRECISION vec2 PassPrev3TextureSize;
+//#plain #if __VERSION__ >= 300
 //#plain uniform COMPAT_PRECISION vec2 PassPrev3InputSize;
-//#plain #define OUT_SIZE OutputSize
-//#plain #define ORIG_TEX_SIZE PassPrev3TextureSize
 //#plain #define ORIG_INPUT_SIZE PassPrev3InputSize
+//#plain #endif
 // the first pass's texture and the original's can have different sizes (RetroArch rounds each one
 // up to a power of two on its own, e.g. 256 and 512 with snes9x), so each one is read with its own
 #if __VERSION__ >= 300
@@ -660,10 +653,10 @@ uniform COMPAT_PRECISION vec2 PassPrev4InputSize;
 #else
 #define CLAMP_ORIG(uv) min((uv), origMax)
 //#crisp{{
-#define P_CENTER COMPAT_TEXTURE(PassPrev4Texture, ocoord).rgb
+#define P_CENTER COMPAT_TEXTURE(PassPrev4Texture, CLAMP_ORIG(ocoord)).rgb
 #define P(x,y) COMPAT_TEXTURE(PassPrev4Texture, CLAMP_ORIG(ocoord + origInv * vec2(x, y))).rgb
 //#crisp}}
-//#plain #define P_CENTER COMPAT_TEXTURE(PassPrev3Texture, ocoord).rgb
+//#plain #define P_CENTER COMPAT_TEXTURE(PassPrev3Texture, CLAMP_ORIG(ocoord)).rgb
 //#plain #define P(x,y) COMPAT_TEXTURE(PassPrev3Texture, CLAMP_ORIG(ocoord + origInv * vec2(x, y))).rgb
 #define INFO(uv) COMPAT_TEXTURE(Texture, uv)
 #define INFO_CENTER INFO(coord)
@@ -673,17 +666,19 @@ uniform COMPAT_PRECISION vec2 PassPrev4InputSize;
   float scArea = TEX1.w;
 #if __VERSION__ >= 300
   ivec2 maxOrig = ivec2(ORIG_INPUT_SIZE) - ivec2(1);
-  ivec2 ipx = clamp(ivec2(vTexCoord), ivec2(0), maxOrig);
+  ivec2 ipx = clamp(ivec2(floor(vTexCoord)), ivec2(0), maxOrig);
 #else
   vec2 srcInv = TEX2.xy;
   vec2 origInv = TEX2.zw;
-  vec2 origMax = TEX3.xy;
-  vec2 pos = fract(vTexCoord * TextureSize) - vec2(0.5, 0.5);
-  vec2 coord = vTexCoord - pos * srcInv;
-  vec2 ocoord = coord * TEX3.zw;
+  vec2 origMax = TEX3.zw;
+  vec2 ipxF = clamp(floor(vTexCoord), vec2(0.0), TEX3.xy);
+  vec2 coord = (ipxF + vec2(0.5)) * srcInv;
+  vec2 ocoord = (ipxF + vec2(0.5)) * origInv;
 #endif""",
         "@PASS1_POS@": """#if __VERSION__ >= 300
-  vec2 pos = fract(vTexCoord) - vec2(0.5, 0.5);
+  vec2 pos = clamp(vTexCoord - vec2(ipx), vec2(0.0), vec2(1.0)) - vec2(0.5);
+#else
+  vec2 pos = clamp(vTexCoord - ipxF, vec2(0.0), vec2(1.0)) - vec2(0.5);
 #endif""",
     }
 

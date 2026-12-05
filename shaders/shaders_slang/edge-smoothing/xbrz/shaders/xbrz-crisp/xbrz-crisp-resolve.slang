@@ -129,6 +129,13 @@ float SQ255(float x)
 }
 // FP16-safe division guard (> 6.1e-5 smallest FP16 normal) so FTZ GPUs never produce NaN
 const float SAFE_EPS = 1e-4;
+// FP16-safe tie epsilon under !GL_FRAGMENT_PRECISION_HIGH (1e-5 flushes to 0 in FP16 FTZ;
+// keeping 1e-5 in FP32 preserves exact parity on 183 active cut boundaries across the 55-scene suite).
+#if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
+const float TIE_EPS = 1e-4;
+#else
+const float TIE_EPS = 1e-5;
+#endif
 
 bool withinY255(vec3 a, vec3 b, float lim)
 {
@@ -149,7 +156,7 @@ vec4 geomRamp4(vec4 a2, vec4 b2, vec4 c2, float relLim, float absLim255)
   vec4 diff2 = a2 - b2;
   vec4 safeC2 = max(c2, vec4(SAFE_EPS));
   vec4 mono = vec4(lessThan(abs(diff2), c2));
-  vec4 perpSq = max(vec4(0.0), 0.5 * (a2 + b2) - 0.25 * c2 - (diff2 * diff2) / (4.0 * safeC2));
+  vec4 perpSq = max(vec4(0.0), 0.5 * (a2 + b2) - 0.25 * c2 - 0.25 * diff2 * (diff2 / safeC2));
   vec4 limSq = min(vec4(SQ255(absLim255)), (relLim * relLim) * c2);
   return mono * vec4(lessThanEqual(perpSq, limSq));
 }
@@ -1042,12 +1049,13 @@ void main()
                 }
                 {
                   vec4 sE1_20 = dE1Sq.yxzw, sE2_20 = dE1Sq.xzwy, sC_20 = dLOSq;
-                  vec4 maxS20 = max(sC_20, max(sE1_20, sE2_20));
-                  vec4 sumS20 = sE1_20 + sE2_20 + sC_20 - maxS20;
-                  vec4 aS20 = min(sE1_20, min(sE2_20, sC_20)), bS20 = sumS20 - aS20;
+                  vec4 lo12 = min(sE1_20, sE2_20), hi12 = max(sE1_20, sE2_20);
+                  vec4 maxS20 = max(hi12, sC_20);
+                  vec4 aS20   = min(lo12, sC_20);
+                  vec4 bS20   = max(lo12, min(hi12, sC_20));
                   vec4 diff20 = aS20 - bS20;
                   vec4 mono20 = vec4(lessThan(abs(diff20), maxS20));
-                  vec4 perpSq20 = max(vec4(0.0), 0.5 * (aS20 + bS20) - 0.25 * maxS20 - (diff20 * diff20) / (4.0 * max(maxS20, vec4(SAFE_EPS))));
+                  vec4 perpSq20 = max(vec4(0.0), 0.5 * (aS20 + bS20) - 0.25 * maxS20 - 0.25 * diff20 * (diff20 / max(maxS20, vec4(SAFE_EPS))));
                   vec4 ramp20 = mono20 * vec4(lessThanEqual(perpSq20, min(vec4(SQ255(16.0)), (0.16 * 0.16) * maxS20)));
                   vec4 cr20 = max(vec4(junctionNear(B, lld), junctionNear(F, luu), junctionNear(H, rru), junctionNear(D, rdd)),
                                   vec4(junctionNear(D, ruu), junctionNear(B, rrd), junctionNear(F, ldd), junctionNear(H, llu)));
@@ -1079,8 +1087,7 @@ void main()
                   bool grayE = dot(E.yz, E.yz) < SQ255(XBRZ_JUNC_GRAY);
                   float sC = grayE && chromaSqY(E, C) < SQ255(XBRZ_JUNC_HUE) ? dgESq.y : 4.0, sG = grayE && chromaSqY(E, G) < SQ255(XBRZ_JUNC_HUE) ? dgESq.w : 4.0;
                   float sA = grayE && chromaSqY(E, A) < SQ255(XBRZ_JUNC_HUE) ? dgESq.x : 4.0, sI = grayE && chromaSqY(E, I) < SQ255(XBRZ_JUNC_HUE) ? dgESq.z : 4.0;
-                  vec4 shadeLimSq = (XBRZ_JUNC_SHADE / 255.0) * min(dE1, dE2);
-                  shadeLimSq *= shadeLimSq;
+                  vec4 shadeLimSq = (XBRZ_JUNC_SHADE * XBRZ_JUNC_SHADE) * min(sE1_20, sE2_20);
                   vec4 extE = max(vec4(eAcross, eAlong, eAcross, eAlong), vec4(lessThan(vec4(min(sC, sG), min(sA, sI), min(sC, sG), min(sA, sI)), shadeLimSq)));
                   vec4 sSt20 = vec4(sameF(B, G), sameF(F, A), sameF(H, C), sameF(D, I));
                   vec4 sSh20 = vec4(sameF(D, C), sameF(B, I), sameF(F, G), sameF(H, A));
