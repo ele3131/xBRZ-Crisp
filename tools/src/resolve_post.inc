@@ -39,7 +39,7 @@ void evalKnightAndBurr(vec4 line, vec4 sECard, vec4 dE4, vec4 cand20,
     vec4 cP = p0CutNoWeak(diagOpp(gIA, gIC, gIG, gII));
     vec4 oA = mix(vec4(sameF(gCA, gCB), sameF(gCC, gCF), sameF(gCI, gCH), sameF(gCG, gCD)), vec4(sameF(gCA, gCD), sameF(gCC, gCB), sameF(gCI, gCF), sameF(gCG, gCH)), sec);
     vec4 ok1_29 = vec4(gIC.x, gIA.y, gIC.z, gIA.w), ok2_29 = vec4(gIG.x, gII.y, gIG.z, gII.w);
-    vec4 ok = vec4(lessThan(ok1_29, vec4(BIT_BLOCKED))) * p0CutNoWeak(ok1_29) + vec4(lessThan(ok2_29, vec4(BIT_BLOCKED))) * p0CutNoWeak(ok2_29);
+    vec4 ok = p0ActiveCut(ok1_29) + p0ActiveCut(ok2_29);
     vec4 tip = vec4(sECard.z + sECard.w, sECard.y + sECard.w, sECard.x + sECard.y, sECard.x + sECard.z);
     vec4 lN = mix(vec4(gCD.x, gCB.x, gCF.x, gCH.x), vec4(gCB.x, gCF.x, gCH.x, gCD.x), sec);
     float sA = sameF(gCE, gCA), sC = sameF(gCE, gCC), sG = sameF(gCE, gCG), sI = sameF(gCE, gCI);

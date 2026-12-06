@@ -232,12 +232,15 @@ bool evalOuterRules(vec4 line, vec4 dE1Sq, vec4 dLOSq, vec4 sECard,
           {
             ensureDiagInfo();
             vec4 cB = p0CutNoWeak(gIB), cD = p0CutNoWeak(gID), cF = p0CutNoWeak(gIF), cH = p0CutNoWeak(gIH);
-            vec4 acA = p0ActiveCut(gIA), acC = p0ActiveCut(gIC), acG = p0ActiveCut(gIG), acI = p0ActiveCut(gII);
+            vec4 cutA20 = p0CutNoWeak(gIA), cutC20 = p0CutNoWeak(gIC), cutG20 = p0CutNoWeak(gIG), cutI20 = p0CutNoWeak(gII);
+            vec4 acA = cutA20 * vec4(lessThan(gIA, vec4(BIT_BLOCKED)));
+            vec4 acC = cutC20 * vec4(lessThan(gIC, vec4(BIT_BLOCKED)));
+            vec4 acG = cutG20 * vec4(lessThan(gIG, vec4(BIT_BLOCKED)));
+            vec4 acI = cutI20 * vec4(lessThan(gII, vec4(BIT_BLOCKED)));
             vec4 tipH = vec4(sNbB.x * cB.z * acA.w, sNbA.y * cB.w * acC.z, sNbB.z * cH.x * acI.y, sNbA.w * cH.y * acG.x);
             vec4 tipV = vec4(sNbA.x * cD.z * acA.y, sNbB.y * cF.w * acC.x, sNbA.z * cF.x * acI.w, sNbB.w * cD.y * acG.z);
             on20 *= 1.0 - mix(tipV, tipH, vec4(1.0 - sec.x, sec.y, 1.0 - sec.z, sec.w));
-            vec4 half20 = max(pickCard4(cB, cD, cF, cH, sec),
-                              max(p0DrawsLine(cardOppH(gIB, gID, gIF, gIH)), p0DrawsLine(cardOppV(gIB, gID, gIF, gIH))));
+            vec4 half20 = max(pickCard4(cB, cD, cF, cH, sec), p0DrawsLine(pickCard4(gIB, gID, gIF, gIH, 1.0 - sec)));
             vec4 w20 = mix(vec4(gIG.z, gIA.w, gIC.x, gII.y), vec4(gIC.z, gII.w, gIG.x, gIA.y), haveShallowLine);
             vec4 w20Tie = mix(vec4(sameF(gCH, ldd), sameF(gCD, llu), sameF(gCB, ruu), sameF(gCF, rrd)),
                               vec4(sameF(gCF, rru), sameF(gCH, rdd), sameF(gCD, lld), sameF(gCB, luu)), haveShallowLine);
@@ -248,7 +251,6 @@ bool evalOuterRules(vec4 line, vec4 dE1Sq, vec4 dLOSq, vec4 sECard,
                        * vec4(equal(FLAG(w20, BIT_STEEP), haveSteepLine))
                        * (1.0 - orthoBlock);
             on20 *= 1.0 - max(half20, far20) * vec4(lessThan(cand20, 0.5 * min(dE1, dE2)));
-            vec4 cutA20 = p0CutNoWeak(gIA), cutC20 = p0CutNoWeak(gIC), cutG20 = p0CutNoWeak(gIG), cutI20 = p0CutNoWeak(gII);
             vec4 fetch20 = on20 * (1.0 - orthoBlock);
             vec4 m2 = (fetch20.y * cutA20.y * (1.0 - cutI20.y) + fetch20.w * cutA20.w * (1.0 - cutI20.w) > 0.0) ? p0CutNoWeak(INFO_AT(-2.0, -2.0)) : vec4(0.0);
             vec4 p2 = (fetch20.y * cutI20.y * (1.0 - cutA20.y) + fetch20.w * cutI20.w * (1.0 - cutA20.w) > 0.0) ? p0CutNoWeak(INFO_AT( 2.0,  2.0)) : vec4(0.0);

@@ -471,9 +471,10 @@ bool blockedByQ3(vec2 stepOff, vec2 h, vec2 v, bool steep, vec3 pStep, vec3 pH, 
 }
 vec2 evalStep14(vec3 X, vec3 Y, vec2 s, vec2 a, vec2 b, bool tryRy, bool rySkipFirst)
 {
-  if (withinY255(X, Y, XBRZ_STRAIGHT_LONG)) return vec2(0.0);
+  float dSq = distSqY(X, Y);
+  if (dSq < SQ255(XBRZ_STRAIGHT_LONG)) return vec2(0.0);
   vec2 rr = stepRun(X, Y, s, a, b, tryRy, rySkipFirst);
-  if (withinY255(X, Y, XBRZ_STRAIGHT)) rr *= vec2(greaterThanEqual(rr, vec2(3.0)));
+  if (dSq < SQ255(XBRZ_STRAIGHT)) rr *= vec2(greaterThanEqual(rr, vec2(3.0)));
   return rr;
 }
 
@@ -508,8 +509,8 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
       vec2 v = k == 0 ? vX : (k == 1 ? vY : (k == 2 ? vZ : vW));
       vec2 h = k == 0 ? hX : (k == 1 ? hY : (k == 2 ? hZ : hW));
       bool ryOk = dot(m, dLOSq) <= SQ255(XBRZ_TONE);
-      vec3 vPix = gHaveCardC ? (k == 0 ? gCB : (k == 1 ? gCF : (k == 2 ? gCH : gCD))) : at(v);
-      vec3 hPix = gHaveCardC ? (k == 0 ? gCD : (k == 1 ? gCB : (k == 2 ? gCF : gCH))) : at(h);
+      vec3 vPix = k == 0 ? gCB : (k == 1 ? gCF : (k == 2 ? gCH : gCD));
+      vec3 hPix = k == 0 ? gCD : (k == 1 ? gCB : (k == 2 ? gCF : gCH));
       vec2 r0 = dot(m, dEv14Sq) >= SQ255(XBRZ_STRAIGHT_LONG) ? evalStep14(E0, vPix, vec2(0.0), v, h, ryOk, true) : vec2(0.0);
       vec2 r1 = dot(m, dEh14Sq) >= SQ255(XBRZ_STRAIGHT_LONG) ? evalStep14(E0, hPix, vec2(0.0), h, v, ryOk, true) : vec2(0.0);
       vec2 sl = stepSlope(r0, r1, dot(m, haveSteepLine), dot(m, haveShallowLine));
@@ -537,17 +538,12 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
           float xs = dot(m, xSt);
           vec3 v2Pix = at(v + v);
           vec2 r2 = evalStep14(vPix, v2Pix, v, v, h, true, false);
-          vec2 r3 = vec2(0.0);
           if (max(r2.x, r2.y * xs) >= 3.0)
           {
             vec3 vhPix = gHaveDiagC ? (k == 0 ? gCA : (k == 1 ? gCC : (k == 2 ? gCI : gCG))) : at(v + h);
-            r3 = evalStep14(vPix, vhPix, v, h, v, true, false);
-          }
-          thinS = thinEnd(r2, r3, true, xs);
-          if (thinS > 0.0)
-          {
-            vec3 vhPix = gHaveDiagC ? (k == 0 ? gCA : (k == 1 ? gCC : (k == 2 ? gCI : gCG))) : at(v + h);
-            if (blockedByQ3(v, h, v, true, vPix, vhPix, v2Pix)) thinS = 0.0;
+            vec2 r3 = evalStep14(vPix, vhPix, v, h, v, true, false);
+            thinS = thinEnd(r2, r3, true, xs);
+            if (thinS > 0.0 && blockedByQ3(v, h, v, true, vPix, vhPix, v2Pix)) thinS = 0.0;
           }
         }
       }
@@ -559,17 +555,12 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
           float xh = dot(m, xSh);
           vec3 h2Pix = at(h + h);
           vec2 r4 = evalStep14(hPix, h2Pix, h, h, v, true, false);
-          vec2 r5 = vec2(0.0);
           if (max(r4.x, r4.y * xh) >= 3.0)
           {
             vec3 vhPix = gHaveDiagC ? (k == 0 ? gCA : (k == 1 ? gCC : (k == 2 ? gCI : gCG))) : at(h + v);
-            r5 = evalStep14(hPix, vhPix, h, v, h, true, false);
-          }
-          thinSh = thinEnd(r4, r5, false, xh);
-          if (thinSh > 0.0)
-          {
-            vec3 vhPix = gHaveDiagC ? (k == 0 ? gCA : (k == 1 ? gCC : (k == 2 ? gCI : gCG))) : at(h + v);
-            if (blockedByQ3(h, h, v, false, hPix, h2Pix, vhPix)) thinSh = 0.0;
+            vec2 r5 = evalStep14(hPix, vhPix, h, v, h, true, false);
+            thinSh = thinEnd(r4, r5, false, xh);
+            if (thinSh > 0.0 && blockedByQ3(h, h, v, false, hPix, h2Pix, vhPix)) thinSh = 0.0;
           }
         }
       }
@@ -931,12 +922,15 @@ bool evalOuterRules(vec4 line, vec4 dE1Sq, vec4 dLOSq, vec4 sECard,
           {
             ensureDiagInfo();
             vec4 cB = p0CutNoWeak(gIB), cD = p0CutNoWeak(gID), cF = p0CutNoWeak(gIF), cH = p0CutNoWeak(gIH);
-            vec4 acA = p0ActiveCut(gIA), acC = p0ActiveCut(gIC), acG = p0ActiveCut(gIG), acI = p0ActiveCut(gII);
+            vec4 cutA20 = p0CutNoWeak(gIA), cutC20 = p0CutNoWeak(gIC), cutG20 = p0CutNoWeak(gIG), cutI20 = p0CutNoWeak(gII);
+            vec4 acA = cutA20 * vec4(lessThan(gIA, vec4(BIT_BLOCKED)));
+            vec4 acC = cutC20 * vec4(lessThan(gIC, vec4(BIT_BLOCKED)));
+            vec4 acG = cutG20 * vec4(lessThan(gIG, vec4(BIT_BLOCKED)));
+            vec4 acI = cutI20 * vec4(lessThan(gII, vec4(BIT_BLOCKED)));
             vec4 tipH = vec4(sNbB.x * cB.z * acA.w, sNbA.y * cB.w * acC.z, sNbB.z * cH.x * acI.y, sNbA.w * cH.y * acG.x);
             vec4 tipV = vec4(sNbA.x * cD.z * acA.y, sNbB.y * cF.w * acC.x, sNbA.z * cF.x * acI.w, sNbB.w * cD.y * acG.z);
             on20 *= 1.0 - mix(tipV, tipH, vec4(1.0 - sec.x, sec.y, 1.0 - sec.z, sec.w));
-            vec4 half20 = max(pickCard4(cB, cD, cF, cH, sec),
-                              max(p0DrawsLine(cardOppH(gIB, gID, gIF, gIH)), p0DrawsLine(cardOppV(gIB, gID, gIF, gIH))));
+            vec4 half20 = max(pickCard4(cB, cD, cF, cH, sec), p0DrawsLine(pickCard4(gIB, gID, gIF, gIH, 1.0 - sec)));
             vec4 w20 = mix(vec4(gIG.z, gIA.w, gIC.x, gII.y), vec4(gIC.z, gII.w, gIG.x, gIA.y), haveShallowLine);
             vec4 w20Tie = mix(vec4(sameF(gCH, ldd), sameF(gCD, llu), sameF(gCB, ruu), sameF(gCF, rrd)),
                               vec4(sameF(gCF, rru), sameF(gCH, rdd), sameF(gCD, lld), sameF(gCB, luu)), haveShallowLine);
@@ -947,7 +941,6 @@ bool evalOuterRules(vec4 line, vec4 dE1Sq, vec4 dLOSq, vec4 sECard,
                        * vec4(equal(FLAG(w20, BIT_STEEP), haveSteepLine))
                        * (1.0 - orthoBlock);
             on20 *= 1.0 - max(half20, far20) * vec4(lessThan(cand20, 0.5 * min(dE1, dE2)));
-            vec4 cutA20 = p0CutNoWeak(gIA), cutC20 = p0CutNoWeak(gIC), cutG20 = p0CutNoWeak(gIG), cutI20 = p0CutNoWeak(gII);
             vec4 fetch20 = on20 * (1.0 - orthoBlock);
             vec4 m2 = (fetch20.y * cutA20.y * (1.0 - cutI20.y) + fetch20.w * cutA20.w * (1.0 - cutI20.w) > 0.0) ? p0CutNoWeak(INFO_AT(-2.0, -2.0)) : vec4(0.0);
             vec4 p2 = (fetch20.y * cutI20.y * (1.0 - cutA20.y) + fetch20.w * cutI20.w * (1.0 - cutA20.w) > 0.0) ? p0CutNoWeak(INFO_AT( 2.0,  2.0)) : vec4(0.0);
@@ -1064,7 +1057,7 @@ void evalKnightAndBurr(vec4 line, vec4 sECard, vec4 dE4, vec4 cand20,
     vec4 cP = p0CutNoWeak(diagOpp(gIA, gIC, gIG, gII));
     vec4 oA = mix(vec4(sameF(gCA, gCB), sameF(gCC, gCF), sameF(gCI, gCH), sameF(gCG, gCD)), vec4(sameF(gCA, gCD), sameF(gCC, gCB), sameF(gCI, gCF), sameF(gCG, gCH)), sec);
     vec4 ok1_29 = vec4(gIC.x, gIA.y, gIC.z, gIA.w), ok2_29 = vec4(gIG.x, gII.y, gIG.z, gII.w);
-    vec4 ok = vec4(lessThan(ok1_29, vec4(BIT_BLOCKED))) * p0CutNoWeak(ok1_29) + vec4(lessThan(ok2_29, vec4(BIT_BLOCKED))) * p0CutNoWeak(ok2_29);
+    vec4 ok = p0ActiveCut(ok1_29) + p0ActiveCut(ok2_29);
     vec4 tip = vec4(sECard.z + sECard.w, sECard.y + sECard.w, sECard.x + sECard.y, sECard.x + sECard.z);
     vec4 lN = mix(vec4(gCD.x, gCB.x, gCF.x, gCH.x), vec4(gCB.x, gCF.x, gCH.x, gCD.x), sec);
     float sA = sameF(gCE, gCA), sC = sameF(gCE, gCC), sG = sameF(gCE, gCG), sI = sameF(gCE, gCI);
