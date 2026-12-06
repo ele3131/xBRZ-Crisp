@@ -1,10 +1,7 @@
 @include "header_short.inc"
 @include "license.inc"
 
-//#crisp{
 // Pass 1 of xbrz-crisp (@BACKEND_LABEL@)
-//#crisp}
-//#plain // Pass 1 of xbrz-freescale-multipass (@BACKEND_LABEL@)
 @STAGE_PASS1@
 
 const float INV_SQRT2 = 0.7071067811865475;
@@ -12,7 +9,6 @@ const float INV_SQRT2 = 0.7071067811865475;
 #if __VERSION__ < 300
 @include "bit_defs.inc"
 #endif
-//#crisp{
 #define XBRZ_TIPK 0.1  // 23. a loose pixel's tip: the cut line moves out by this
 
 // Exact C1 signed distance to the corner chip outside a quarter-circle of radius r
@@ -35,7 +31,6 @@ float sdParab21(float cpx, float cpy, vec2 sc, float scA)
   float yc = 0.5 * (1.0 - tv * tv);
   return (cpy - yc) * scA * inversesqrt((tv * sc.y) * (tv * sc.y) + sc.x * sc.x);
 }
-//#crisp}
 
 void main()
 {
@@ -68,15 +63,11 @@ void main()
     vec4 d45 = (pSum - 0.5) * scK.x;
     MP vec4 isC = vec4(greaterThan(rawInfo, vec4(0.0)));
     MP vec4 t45 = isC * clamp(d45 + 0.5, 0.0, 1.0);
-//#crisp{
     if (dot(t45, vec4(1.0)) <= 0.0057)
-//#crisp}
-//#plain     if (dot(t45, vec4(1.0)) <= 1e-4)
     {
       FRAG_OUT = vec4(P_CENTER, 1.0);
       return;
     }
-//#crisp{
     // Pure 45-deg line fast path (~40% of non-zero pixels): skips tip, sh/st, longL, and all C1 curves
 #if __VERSION__ >= 300
     uvec4 iw45 = uvec4(rawInfo * 255.0 + 0.5);
@@ -102,7 +93,6 @@ void main()
 #endif
 @include "pass1_blend.inc"
     }
-//#crisp}
   }
 
   // info Mapping: x|y|
@@ -112,24 +102,17 @@ void main()
   uvec4 blU = iw & 3u;
   MP vec4 isCut = vec4(notEqual(blU, uvec4(0u)));
   MP vec4 doLineBlend = vec4((iw >> 2u) & 1u);
-//#crisp{
   MP vec4 isTip = vec4(equal(blU, uvec4(3u)));
-//#crisp}
 #else
   vec4 info = floor(rawInfo * 255.0 + 0.5);
   vec4 blendResult = BLEND(info);
   vec4 isCut = vec4(greaterThan(blendResult, vec4(0.0)));
   vec4 doLineBlend = FLAG(info, BIT_LINE);
-//#crisp{
   vec4 isTip = vec4(equal(blendResult, vec4(3.0)));
-//#crisp}
 #endif
 
-//#crisp{
   vec4 dPlain = mix(vec4(INV_SQRT2), vec4(INV_SQRT2 * (1.0 + XBRZ_TIPK)), isTip);
   vec4 d = (pSum - mix(dPlain, vec4(0.5), doLineBlend)) * scK.x;
-//#crisp}
-//#plain   vec4 d = (pSum - mix(vec4(INV_SQRT2), vec4(0.5), doLineBlend)) * scK.x;
   MP vec4 haveShallowLine = vec4(0.0);
   MP vec4 haveSteepLine = vec4(0.0);
 #if __VERSION__ >= 300
@@ -151,7 +134,6 @@ void main()
                        mix(dSt, max(dSh, dSt), haveShallowLine),
                        haveSteepLine);
       d = mix(d, dLine, doLineBlend);
-//#crisp{
 #if __VERSION__ >= 300
       if (any(notEqual((iw >> 5u) & 1u, (iw >> 7u) & 1u)))
       {
@@ -178,13 +160,11 @@ void main()
           d = mix(d, dLong, isLong);
         }
       }
-//#crisp}
     }
   }
 
   // Exact smoothstep(-INV_SQRT2, INV_SQRT2, d_raw): d is already multiplied by INV_SQRT2.
   MP vec4 t = isCut * clamp(d + 0.5, 0.0, 1.0);
-//#crisp{
   // sdCornerArc * scArc <= d_lin always; for BIT_ARC21 (word >= 181 > 159.5), dp > -0.5 implies d_lin > -1.0.
   bool mayArc21 = hasHiFlags && any(greaterThan(rawInfo, vec4(159.5 / 255.0)));
   MP vec4 act21 = vec4(0.0);
@@ -203,14 +183,7 @@ void main()
     FRAG_OUT = vec4(P_CENTER, 1.0);
     return;
   }
-//#crisp}
-//#plain   if (dot(t, vec4(1.0)) <= 1e-4)
-//#plain   {
-//#plain     FRAG_OUT = vec4(P_CENTER, 1.0);
-//#plain     return;
-//#plain   }
 
-//#crisp{
   // Zero-neighbor-fetch C1 curves on surviving corners only:
   // plain bevels (doLineBlend == 0), isolated flat-wall 45-deg corners (BIT_ARC45),
   // and strictly convex flat -> 2:1 -> 45-deg curves (BIT_ARC21).
@@ -267,14 +240,12 @@ void main()
     }
     t = isCut * clamp(d + 0.5, 0.0, 1.0);
   }
-//#crisp}
 
   MP vec4 ratios = t * t * (3.0 - 2.0 * t);
 
   // ============================================================================================
   // xBRZ: drawing the corners (0, 90, 180, 270 degrees); neighbor color is fetched only when ratio > 0
   // ============================================================================================
-//#crisp{
   MP float sumR = dot(ratios, vec4(1.0));
   if (sumR <= 1e-4)
   {
@@ -287,16 +258,4 @@ void main()
   MP vec4 secondPix = FLAG(info, BIT_SEC);
 #endif
 @include "pass1_blend.inc"
-//#crisp}
-//#plain #if __VERSION__ >= 300
-//#plain   MP vec4 secondPix = vec4((iw >> 3u) & 1u);
-//#plain #else
-//#plain   MP vec4 secondPix = FLAG(info, BIT_SEC);
-//#plain #endif
-//#plain   MP vec3 res = P_CENTER;
-//#plain   if (ratios.z > 0.0) { vec2 bo = secondPix.z > 0.0 ? vec2( 0., 1.) : vec2( 1., 0.); res = mix(res, P(bo.x, bo.y), ratios.z); }
-//#plain   if (ratios.y > 0.0) { vec2 bo = secondPix.y > 0.0 ? vec2( 1., 0.) : vec2( 0.,-1.); res = mix(res, P(bo.x, bo.y), ratios.y); }
-//#plain   if (ratios.x > 0.0) { vec2 bo = secondPix.x > 0.0 ? vec2( 0.,-1.) : vec2(-1., 0.); res = mix(res, P(bo.x, bo.y), ratios.x); }
-//#plain   if (ratios.w > 0.0) { vec2 bo = secondPix.w > 0.0 ? vec2(-1., 0.) : vec2( 0., 1.); res = mix(res, P(bo.x, bo.y), ratios.w); }
-//#plain   FRAG_OUT = vec4(res, 1.0);
 }

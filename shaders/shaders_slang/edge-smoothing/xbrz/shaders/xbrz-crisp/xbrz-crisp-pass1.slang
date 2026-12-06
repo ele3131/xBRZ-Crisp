@@ -1,12 +1,8 @@
 #version 310 es
 precision highp float;
 precision highp int;
-//#crisp{
 // xBRZ crisp: xBRZ freescale that only rounds corners between clearly different colors.
 // See xbrz-crisp-pass0 for the full numbered rule catalog and pipeline overview.
-//#crisp}
-//#plain // xBRZ freescale, multipass: xBRZ at any scale factor, in four passes.
-//#plain // See xbrz-freescale-pass0 / xbrz-crisp-pass0 for the full numbered rule catalog.
 /*
    Hyllian's xBR-vertex code and texel mapping
    Copyright (C) 2011/2016 Hyllian - sergiogdb@gmail.com
@@ -42,18 +38,12 @@ precision highp int;
 // * of the file, but you are not obligated to do so. If you do not wish to   *
 // * do so, delete this exception statement from your version.                *
 // ****************************************************************************
-//#crisp{
 // Pass 1 of xbrz-crisp (Vulkan / slang)
-//#crisp}
-//#plain // Pass 1 of xbrz-freescale-multipass (Vulkan / slang)
 
 layout(push_constant) uniform Push
 {
 	vec4 SourceSize;
-//#crisp{
 	vec4 xbrz_crisp_refpassSize;
-//#crisp}
-//#plain	vec4 xbrz_fs_refpassSize;
 	vec4 OutputSize;
 } params;
 
@@ -66,33 +56,24 @@ layout(std140, set = 0, binding = 0) uniform UBO
 layout(location = 0) in vec4 Position;
 layout(location = 1) in vec2 TexCoord;
 layout(location = 0) out vec2 vPx;
-//#crisp{
 layout(location = 1) out vec2 vScale;
-//#crisp}
 layout(location = 2) out vec4 vScK;
 
 void main()
 {
    gl_Position = global.MVP * Position;
-//#crisp{
    vec2 origSz = params.xbrz_crisp_refpassSize.xy;
-//#crisp}
-//#plain    vec2 origSz = params.xbrz_fs_refpassSize.xy;
    vPx = TexCoord * origSz;
    vec2 sc = params.OutputSize.xy / origSz;
    float scArea = (sc.x * sc.y) * 0.7071067811865475;
    float sx2 = sc.x * sc.x, sy2 = sc.y * sc.y;
-//#crisp{
    vScale = sc;
-//#crisp}
    vScK = vec4(scArea * inversesqrt(vec3(sx2 + sy2, 4.0 * sx2 + sy2, sx2 + 4.0 * sy2)), scArea);
 }
 
 #pragma stage fragment
 layout(location = 0) in vec2 vPx;
-//#crisp{
 layout(location = 1) in vec2 vScale;
-//#crisp}
 layout(location = 2) in vec4 vScK;
 layout(location = 0) out vec4 FragColor;
 #define FRAG_OUT FragColor
@@ -100,16 +81,10 @@ layout(location = 0) out vec4 FragColor;
 layout(set = 0, binding = 2) uniform sampler2D Source;
 // the input of the first pass (the preset's reference pass), which is the original image unless
 // other shaders run before xBRZ
-//#crisp{
 layout(set = 0, binding = 3) uniform sampler2D xbrz_crisp_refpass;
 #define ORIG_SIZE params.xbrz_crisp_refpassSize
 #define P_CENTER texelFetch(xbrz_crisp_refpass, ipx, 0).rgb
 #define P(x,y) texelFetch(xbrz_crisp_refpass, clamp(ipx + ivec2(int(x), int(y)), ivec2(0), maxOrig), 0).rgb
-//#crisp}
-//#plain layout(set = 0, binding = 3) uniform sampler2D xbrz_fs_refpass;
-//#plain #define ORIG_SIZE params.xbrz_fs_refpassSize
-//#plain #define P_CENTER texelFetch(xbrz_fs_refpass, ipx, 0).rgb
-//#plain #define P(x,y) texelFetch(xbrz_fs_refpass, clamp(ipx + ivec2(int(x), int(y)), ivec2(0), maxOrig), 0).rgb
 #define OUT_SIZE params.OutputSize
 #define INFO_CENTER texelFetch(Source, ipx, 0)
 
@@ -138,7 +113,6 @@ const float INV_SQRT2 = 0.7071067811865475;
 #define BLEND(r)   mod(r, 4.0)
 #define FLAG(r, f) mod(floor((r) / (f)), 2.0)
 #endif
-//#crisp{
 #define XBRZ_TIPK 0.1  // 23. a loose pixel's tip: the cut line moves out by this
 
 // Exact C1 signed distance to the corner chip outside a quarter-circle of radius r
@@ -161,7 +135,6 @@ float sdParab21(float cpx, float cpy, vec2 sc, float scA)
   float yc = 0.5 * (1.0 - tv * tv);
   return (cpy - yc) * scA * inversesqrt((tv * sc.y) * (tv * sc.y) + sc.x * sc.x);
 }
-//#crisp}
 
 void main()
 {
@@ -182,10 +155,8 @@ void main()
     return;
   }
 
-//#crisp{
   vec2 scale = vScale;
   float scArea = vScK.w;
-//#crisp}
   vec3 scK = vScK.xyz;
   vec2 pos = clamp(vPx - vec2(ipx), vec2(0.0), vec2(1.0)) - vec2(0.5);
   // Vectorized exact signed distance (pre-scaled by INV_SQRT2) for all 4 corners in canonical BR frame
@@ -200,15 +171,11 @@ void main()
     vec4 d45 = (pSum - 0.5) * scK.x;
     MP vec4 isC = vec4(greaterThan(rawInfo, vec4(0.0)));
     MP vec4 t45 = isC * clamp(d45 + 0.5, 0.0, 1.0);
-//#crisp{
     if (dot(t45, vec4(1.0)) <= 0.0057)
-//#crisp}
-//#plain     if (dot(t45, vec4(1.0)) <= 1e-4)
     {
       FRAG_OUT = vec4(P_CENTER, 1.0);
       return;
     }
-//#crisp{
     // Pure 45-deg line fast path (~40% of non-zero pixels): skips tip, sh/st, longL, and all C1 curves
 #if __VERSION__ >= 300
     uvec4 iw45 = uvec4(rawInfo * 255.0 + 0.5);
@@ -282,7 +249,6 @@ void main()
     return;
   }
     }
-//#crisp}
   }
 
   // info Mapping: x|y|
@@ -292,24 +258,17 @@ void main()
   uvec4 blU = iw & 3u;
   MP vec4 isCut = vec4(notEqual(blU, uvec4(0u)));
   MP vec4 doLineBlend = vec4((iw >> 2u) & 1u);
-//#crisp{
   MP vec4 isTip = vec4(equal(blU, uvec4(3u)));
-//#crisp}
 #else
   vec4 info = floor(rawInfo * 255.0 + 0.5);
   vec4 blendResult = BLEND(info);
   vec4 isCut = vec4(greaterThan(blendResult, vec4(0.0)));
   vec4 doLineBlend = FLAG(info, BIT_LINE);
-//#crisp{
   vec4 isTip = vec4(equal(blendResult, vec4(3.0)));
-//#crisp}
 #endif
 
-//#crisp{
   vec4 dPlain = mix(vec4(INV_SQRT2), vec4(INV_SQRT2 * (1.0 + XBRZ_TIPK)), isTip);
   vec4 d = (pSum - mix(dPlain, vec4(0.5), doLineBlend)) * scK.x;
-//#crisp}
-//#plain   vec4 d = (pSum - mix(vec4(INV_SQRT2), vec4(0.5), doLineBlend)) * scK.x;
   MP vec4 haveShallowLine = vec4(0.0);
   MP vec4 haveSteepLine = vec4(0.0);
 #if __VERSION__ >= 300
@@ -331,7 +290,6 @@ void main()
                        mix(dSt, max(dSh, dSt), haveShallowLine),
                        haveSteepLine);
       d = mix(d, dLine, doLineBlend);
-//#crisp{
 #if __VERSION__ >= 300
       if (any(notEqual((iw >> 5u) & 1u, (iw >> 7u) & 1u)))
       {
@@ -358,13 +316,11 @@ void main()
           d = mix(d, dLong, isLong);
         }
       }
-//#crisp}
     }
   }
 
   // Exact smoothstep(-INV_SQRT2, INV_SQRT2, d_raw): d is already multiplied by INV_SQRT2.
   MP vec4 t = isCut * clamp(d + 0.5, 0.0, 1.0);
-//#crisp{
   // sdCornerArc * scArc <= d_lin always; for BIT_ARC21 (word >= 181 > 159.5), dp > -0.5 implies d_lin > -1.0.
   bool mayArc21 = hasHiFlags && any(greaterThan(rawInfo, vec4(159.5 / 255.0)));
   MP vec4 act21 = vec4(0.0);
@@ -383,14 +339,7 @@ void main()
     FRAG_OUT = vec4(P_CENTER, 1.0);
     return;
   }
-//#crisp}
-//#plain   if (dot(t, vec4(1.0)) <= 1e-4)
-//#plain   {
-//#plain     FRAG_OUT = vec4(P_CENTER, 1.0);
-//#plain     return;
-//#plain   }
 
-//#crisp{
   // Zero-neighbor-fetch C1 curves on surviving corners only:
   // plain bevels (doLineBlend == 0), isolated flat-wall 45-deg corners (BIT_ARC45),
   // and strictly convex flat -> 2:1 -> 45-deg curves (BIT_ARC21).
@@ -447,14 +396,12 @@ void main()
     }
     t = isCut * clamp(d + 0.5, 0.0, 1.0);
   }
-//#crisp}
 
   MP vec4 ratios = t * t * (3.0 - 2.0 * t);
 
   // ============================================================================================
   // xBRZ: drawing the corners (0, 90, 180, 270 degrees); neighbor color is fetched only when ratio > 0
   // ============================================================================================
-//#crisp{
   MP float sumR = dot(ratios, vec4(1.0));
   if (sumR <= 1e-4)
   {
@@ -515,16 +462,4 @@ void main()
     FRAG_OUT = vec4(res, 1.0);
     return;
   }
-//#crisp}
-//#plain #if __VERSION__ >= 300
-//#plain   MP vec4 secondPix = vec4((iw >> 3u) & 1u);
-//#plain #else
-//#plain   MP vec4 secondPix = FLAG(info, BIT_SEC);
-//#plain #endif
-//#plain   MP vec3 res = P_CENTER;
-//#plain   if (ratios.z > 0.0) { vec2 bo = secondPix.z > 0.0 ? vec2( 0., 1.) : vec2( 1., 0.); res = mix(res, P(bo.x, bo.y), ratios.z); }
-//#plain   if (ratios.y > 0.0) { vec2 bo = secondPix.y > 0.0 ? vec2( 1., 0.) : vec2( 0.,-1.); res = mix(res, P(bo.x, bo.y), ratios.y); }
-//#plain   if (ratios.x > 0.0) { vec2 bo = secondPix.x > 0.0 ? vec2( 0.,-1.) : vec2(-1., 0.); res = mix(res, P(bo.x, bo.y), ratios.x); }
-//#plain   if (ratios.w > 0.0) { vec2 bo = secondPix.w > 0.0 ? vec2(-1., 0.) : vec2( 0., 1.); res = mix(res, P(bo.x, bo.y), ratios.w); }
-//#plain   FRAG_OUT = vec4(res, 1.0);
 }

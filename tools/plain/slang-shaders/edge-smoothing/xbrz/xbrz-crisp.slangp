@@ -1,0 +1,30 @@
+shaders = 4
+
+shader0 = shaders/xbrz-freescale-multipass/xbrz-freescale-point.slang
+filter_linear0 = false
+wrap_mode0 = "clamp_to_edge"
+scale_type0 = source
+scale0 = 1.0
+alias0 = xbrz_fs_refpass
+
+shader1 = shaders/xbrz-freescale-multipass/xbrz-crisp-pass0.slang
+filter_linear1 = false
+wrap_mode1 = "clamp_to_edge"
+scale_type1 = source
+scale1 = 1.0
+
+shader2 = shaders/xbrz-freescale-multipass/xbrz-freescale-resolve.slang
+filter_linear2 = false
+wrap_mode2 = "clamp_to_edge"
+scale_type2 = source
+scale2 = 1.0
+
+shader3 = shaders/xbrz-freescale-multipass/xbrz-freescale-pass1.slang
+filter_linear3 = false
+wrap_mode3 = "clamp_to_edge"
+scale_type3 = viewport
+scale3 = 1.0
+
+parameters = "XBRZ_MINC;XBRZ_DIAG"
+XBRZ_MINC = "20.000000"
+XBRZ_DIAG = "100.000000"

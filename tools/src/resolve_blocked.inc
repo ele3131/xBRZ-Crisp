@@ -14,7 +14,6 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
 
     // ---- 2. Diagonal limit: a blocked corner is cut only where it continues a cut ----
     vec4 chain = vec4(max(aA.x, aB.x), max(aC.y, aD.y), max(aA.z, aB.z), max(aC.w, aD.w));
-//#crisp{
     if (XBRZ_MINC > 0.0)
     {
       // A blocked 45-deg cut must not chain off a diagonal neighbor's 2:1 cut whose short edge
@@ -52,7 +51,6 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
         chain = mix(chain, max(chSafe, okFar), chFarOnly);
       }
     }
-//#crisp}
     vec4 ln0 = FLAG(info, BIT_LINE);
     vec4 lineB = blocked * ln0 * vec4(greaterThan(blendResult, vec4(0.0))) * (1.0 - chain);
     vec4 meet = vec4(0.0);
@@ -70,7 +68,6 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
       meet = p0ActiveCut(nO) * FLAG(nO, BIT_LINE)
            * max(1.0 - abs(FLAG(nO, BIT_SEC) - sec2), abs(FLAG(nO, BIT_SEC) - sec2) * sameE)
            * ln0;
-//#crisp{
       if (XBRZ_MINC > 0.0)
       {
         // A blocked line corner whose 2:1 partner (iB.z/iD.z) draws a steep/shallow 2:1 line
@@ -98,9 +95,7 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
           meet = max(meet, m21 * max((1.0 - flatOpp2) * samePol2, samePair2));
         }
       }
-//#crisp}
     }
-//#crisp{
     if (XBRZ_MINC > 0.0 && dot(blocked * max(chain, meet), vec4(1.0)) > 0.5)
     {
       ensureE();
@@ -116,12 +111,10 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
         meet *= 1.0 - blocked;
       }
     }
-//#crisp}
     blendResult *= max(1.0 - blocked, max(chain, meet));
 
     // ---- 1. Minimum contrast: a weak corner is cut only inside a cut diagonal (or paired with a strong same-slope 2:1 opposite corner) ----
     vec4 wKeep1 = vec4(min(aA.x, aB.x), min(aC.y, aD.y), min(aA.z, aB.z), min(aC.w, aD.w));
-//#crisp{
     if (XBRZ_MINC > 0.0 && dot(weak, vec4(1.0)) > 0.5)
     {
       vec4 st1 = FLAG(info, BIT_STEEP), sh1 = FLAG(info, BIT_SHALLOW);
@@ -136,7 +129,6 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
         wKeep1 = max(wKeep1, oppWeak1 * sPair1);
       }
     }
-//#crisp}
     blendResult *= mix(vec4(1.0), wKeep1, weak);
   }
 

@@ -1,20 +1,11 @@
 #version 310 es
 precision highp float;
 precision highp int;
-//#crisp{
 // xBRZ crisp: xBRZ freescale that only rounds corners between clearly different colors.
 //
 // This is xbrz-freescale-multipass with a minimum contrast (rule 1) of 20: tools/make-multipass.py
 // writes that shader, dropping the lines between //#crisp{ and //#crisp} and turning the //#plain
 // lines on.
-//#crisp}
-//#plain // xBRZ freescale, multipass: xBRZ at any scale factor, in four passes.
-//#plain //
-//#plain // Rules 2, 4 to 7 and 10 below keep xBRZ from cutting corners into shapes the artist did not
-//#plain // draw (fake diagonals at junctions of three colors, bent frames, rounded ends of stripes, a pixel
-//#plain // closed between outlines). They are on by default; XBRZ_DIAG = 0 turns them off, for the
-//#plain // reference xBRZ shapes. Rules 1, 3, 8, 9, 11 and 13 are the crisp look and run with XBRZ_MINC
-//#plain // above 0; the xbrz-crisp preset sets it to 20, so low-contrast shading and textures keep their pixels.
 //
 // xBRZ decides, for each corner of each pixel, whether to cut it and how (a corner piece, a 45-degree
 // line, or a shallow or steep line). The rules below then change some of those decisions. Each rule
@@ -22,7 +13,6 @@ precision highp int;
 // 4 pixels meet, which way xBRZ blends there (as xBRZ's own preprocessing does), pass 0 makes each pixel's
 // decisions from those of its 4 points, the resolve pass, also once per game pixel, finishes the rules
 // that need the neighbours' decisions, and the output pass (pass 1) only draws the corners.
-//#crisp{
 // The match pass, between the resolve pass and pass 1, runs rules 26, 28, 38-45, 48 and 49 (rule 46 runs in the point pass).
 //
 // Pass-to-Rule Index:
@@ -40,7 +30,6 @@ precision highp int;
 //   bit  5 (BIT_TONE)  :  32 = pass0: hue-weighted-only line (R9) | resolve+: BIT_LONG3 (3:1 slope) | match->pass1 on 45-deg: BIT_ARC45
 //   bit  6 (BIT_STEEP) :  64 = steep 2:1 (or 3:1 / 4:1 with BIT_LONG3 / BIT_LONG4)
 //   bit  7 (BIT_BLOCKED):128 = pass0: diagonal-limit blocked (R2) | resolve+: BIT_LONG4 (4:1 slope) | match->pass1 on 2:1 with bit 5 (160): BIT_ARC21
-//#crisp}
 //
 // 1. Minimum contrast (XBRZ_MINC): a corner whose two colors differ by less than XBRZ_MINC (x/255,
 //    YCbCr distance) is left square, so low-contrast shading, dithering and textures (grass,
@@ -111,7 +100,6 @@ precision highp int;
 // 13. Tiles between walls: in a row of 1-pixel tiles (4 or more, in a repeating pattern) that runs
 //     between two straight walls, like the squares of a gauge, a blocked corner between two tiles
 //     stays square, so no diagonal is chained through the row.
-//#crisp{
 // 14. Straight steps: where an edge between two clearly different colors (XBRZ_STRAIGHT) climbs in
 //     regular steps of 2 to 6 pixels, along a 1-pixel stroke with one side in a single color (or a
 //     dark stroke whose sides take only two lighter colors, like the shadow of a letter between the
@@ -441,9 +429,6 @@ precision highp int;
 //     that color does not wrap around the bar's end.
 // XBRZ_DIAG = 0 turns rules 2 to 7, 9, 10 and 13 off, and XBRZ_MINC = 0 turns rules 1, 3, 8, 9, 11 and
 // 13 to 49 off, so with XBRZ_MINC at 0 only rules 2, 4 to 7 and 10 run.
-//#crisp}
-//#plain // XBRZ_DIAG = 0 turns rules 2 to 7, 9, 10 and 13 off, and XBRZ_MINC = 0 turns rules 1, 3, 8, 9, 11
-//#plain // and 13 off, so with XBRZ_MINC at 0 only rules 2, 4 to 7 and 10 run.
 //
 // The point pass decides each point once and keeps the image's color next to that decision, pass 0
 // makes every blend decision once per input pixel (blend type, line type, blend color and the minimum
@@ -490,10 +475,7 @@ precision highp int;
 // * of the file, but you are not obligated to do so. If you do not wish to   *
 // * do so, delete this exception statement from your version.                *
 // ****************************************************************************
-//#crisp{
 // Pass 0 of xbrz-crisp (Vulkan / slang)
-//#crisp}
-//#plain // Pass 0 of xbrz-freescale-multipass (Vulkan / slang)
 
 layout(push_constant) uniform Push
 {
@@ -515,7 +497,6 @@ layout(std140, set = 0, binding = 0) uniform UBO
 #pragma parameter XBRZ_DOM "xBRZ: dominant direction threshold" 3.8 1 8 0.05
 #pragma parameter XBRZ_STEEP "xBRZ: steep/shallow line threshold" 3.2 1 6 0.1
 #pragma parameter XBRZ_MINC "xBRZ: minimum contrast to round a corner (x/255, 0 = off)" 20 0 80 2
-//#plain-default XBRZ_MINC 0
 #pragma parameter XBRZ_DIAG "xBRZ: max color distance on the diagonal (0 = off)" 100 0 160 4
 #define XBRZ_TOL global.XBRZ_TOL
 #define XBRZ_DOM global.XBRZ_DOM

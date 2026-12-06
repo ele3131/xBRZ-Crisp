@@ -1,9 +1,5 @@
-//#crisp{
 // xBRZ crisp: xBRZ freescale that only rounds corners between clearly different colors.
 // See xbrz-crisp-pass0 for the full numbered rule catalog and pipeline overview.
-//#crisp}
-//#plain // xBRZ freescale, multipass: xBRZ at any scale factor, in four passes.
-//#plain // See xbrz-freescale-pass0 / xbrz-crisp-pass0 for the full numbered rule catalog.
 /*
    Hyllian's xBR-vertex code and texel mapping
    Copyright (C) 2011/2016 Hyllian - sergiogdb@gmail.com
@@ -39,10 +35,7 @@
 // * of the file, but you are not obligated to do so. If you do not wish to   *
 // * do so, delete this exception statement from your version.                *
 // ****************************************************************************
-//#crisp{
 // Pass 1 of xbrz-crisp (OpenGL / GLES)
-//#crisp}
-//#plain // Pass 1 of xbrz-freescale-multipass (OpenGL / GLES)
 
 #if defined(VERTEX)
 
@@ -75,22 +68,14 @@ COMPAT_VARYING vec4 TEX3;
 uniform mat4 MVPMatrix;
 uniform COMPAT_PRECISION vec2 OutputSize;
 uniform COMPAT_PRECISION vec2 TextureSize;
-//#crisp{
 uniform COMPAT_PRECISION vec2 PassPrev4TextureSize;
 uniform COMPAT_PRECISION vec2 PassPrev4InputSize;
-//#crisp}
-//#plain uniform COMPAT_PRECISION vec2 PassPrev3TextureSize;
-//#plain uniform COMPAT_PRECISION vec2 PassPrev3InputSize;
 
 void main()
 {
     gl_Position = MVPMatrix * VertexCoord;
-//#crisp{
     vec2 origTex = PassPrev4TextureSize;
     vec2 origIn = PassPrev4InputSize;
-//#crisp}
-//#plain     vec2 origTex = PassPrev3TextureSize;
-//#plain     vec2 origIn = PassPrev3InputSize;
     vec2 sc = OutputSize / origIn;
     float scArea = (sc.x * sc.y) * 0.7071067811865475;
     float sx2 = sc.x * sc.x, sy2 = sc.y * sc.y;
@@ -142,38 +127,22 @@ COMPAT_VARYING vec4 TEX3;
 #define FRAG_OUT FragColor
 
 #define MP
-//#crisp{
 // the point pass (four passes back: pass 0, the resolve pass and the match pass come between), whose color is xBRZ's input: the original image unless other shaders run before xBRZ
 uniform sampler2D PassPrev4Texture;
 #if __VERSION__ >= 300
 uniform COMPAT_PRECISION vec2 PassPrev4InputSize;
 #define ORIG_INPUT_SIZE PassPrev4InputSize
 #endif
-//#crisp}
-//#plain // the point pass (three passes back: pass 0 and the resolve pass come between), whose color is xBRZ's input: the original image unless other shaders run before xBRZ
-//#plain uniform sampler2D PassPrev3Texture;
-//#plain #if __VERSION__ >= 300
-//#plain uniform COMPAT_PRECISION vec2 PassPrev3InputSize;
-//#plain #define ORIG_INPUT_SIZE PassPrev3InputSize
-//#plain #endif
 // the first pass's texture and the original's can have different sizes (RetroArch rounds each one
 // up to a power of two on its own, e.g. 256 and 512 with snes9x), so each one is read with its own
 #if __VERSION__ >= 300
-//#crisp{
 #define P_CENTER texelFetch(PassPrev4Texture, ipx, 0).rgb
 #define P(x,y) texelFetch(PassPrev4Texture, clamp(ipx + ivec2(int(x), int(y)), ivec2(0), maxOrig), 0).rgb
-//#crisp}
-//#plain #define P_CENTER texelFetch(PassPrev3Texture, ipx, 0).rgb
-//#plain #define P(x,y) texelFetch(PassPrev3Texture, clamp(ipx + ivec2(int(x), int(y)), ivec2(0), maxOrig), 0).rgb
 #define INFO_CENTER texelFetch(Texture, ipx, 0)
 #else
 #define CLAMP_ORIG(uv) min((uv), origMax)
-//#crisp{
 #define P_CENTER COMPAT_TEXTURE(PassPrev4Texture, CLAMP_ORIG(ocoord)).rgb
 #define P(x,y) COMPAT_TEXTURE(PassPrev4Texture, CLAMP_ORIG(ocoord + origInv * vec2(x, y))).rgb
-//#crisp}
-//#plain #define P_CENTER COMPAT_TEXTURE(PassPrev3Texture, CLAMP_ORIG(ocoord)).rgb
-//#plain #define P(x,y) COMPAT_TEXTURE(PassPrev3Texture, CLAMP_ORIG(ocoord + origInv * vec2(x, y))).rgb
 #define INFO(uv) COMPAT_TEXTURE(Texture, uv)
 #define INFO_CENTER INFO(coord)
 #endif
@@ -203,7 +172,6 @@ const float INV_SQRT2 = 0.7071067811865475;
 #define BLEND(r)   mod(r, 4.0)
 #define FLAG(r, f) mod(floor((r) / (f)), 2.0)
 #endif
-//#crisp{
 #define XBRZ_TIPK 0.1  // 23. a loose pixel's tip: the cut line moves out by this
 
 // Exact C1 signed distance to the corner chip outside a quarter-circle of radius r
@@ -226,7 +194,6 @@ float sdParab21(float cpx, float cpy, vec2 sc, float scA)
   float yc = 0.5 * (1.0 - tv * tv);
   return (cpy - yc) * scA * inversesqrt((tv * sc.y) * (tv * sc.y) + sc.x * sc.x);
 }
-//#crisp}
 
 void main()
 {
@@ -256,10 +223,8 @@ void main()
     return;
   }
 
-//#crisp{
   vec2 scale = TEX0.zw;
   float scArea = TEX1.w;
-//#crisp}
   vec3 scK = TEX1.xyz;
 #if __VERSION__ >= 300
   vec2 pos = clamp(vTexCoord - vec2(ipx), vec2(0.0), vec2(1.0)) - vec2(0.5);
@@ -278,15 +243,11 @@ void main()
     vec4 d45 = (pSum - 0.5) * scK.x;
     MP vec4 isC = vec4(greaterThan(rawInfo, vec4(0.0)));
     MP vec4 t45 = isC * clamp(d45 + 0.5, 0.0, 1.0);
-//#crisp{
     if (dot(t45, vec4(1.0)) <= 0.0057)
-//#crisp}
-//#plain     if (dot(t45, vec4(1.0)) <= 1e-4)
     {
       FRAG_OUT = vec4(P_CENTER, 1.0);
       return;
     }
-//#crisp{
     // Pure 45-deg line fast path (~40% of non-zero pixels): skips tip, sh/st, longL, and all C1 curves
 #if __VERSION__ >= 300
     uvec4 iw45 = uvec4(rawInfo * 255.0 + 0.5);
@@ -360,7 +321,6 @@ void main()
     return;
   }
     }
-//#crisp}
   }
 
   // info Mapping: x|y|
@@ -370,24 +330,17 @@ void main()
   uvec4 blU = iw & 3u;
   MP vec4 isCut = vec4(notEqual(blU, uvec4(0u)));
   MP vec4 doLineBlend = vec4((iw >> 2u) & 1u);
-//#crisp{
   MP vec4 isTip = vec4(equal(blU, uvec4(3u)));
-//#crisp}
 #else
   vec4 info = floor(rawInfo * 255.0 + 0.5);
   vec4 blendResult = BLEND(info);
   vec4 isCut = vec4(greaterThan(blendResult, vec4(0.0)));
   vec4 doLineBlend = FLAG(info, BIT_LINE);
-//#crisp{
   vec4 isTip = vec4(equal(blendResult, vec4(3.0)));
-//#crisp}
 #endif
 
-//#crisp{
   vec4 dPlain = mix(vec4(INV_SQRT2), vec4(INV_SQRT2 * (1.0 + XBRZ_TIPK)), isTip);
   vec4 d = (pSum - mix(dPlain, vec4(0.5), doLineBlend)) * scK.x;
-//#crisp}
-//#plain   vec4 d = (pSum - mix(vec4(INV_SQRT2), vec4(0.5), doLineBlend)) * scK.x;
   MP vec4 haveShallowLine = vec4(0.0);
   MP vec4 haveSteepLine = vec4(0.0);
 #if __VERSION__ >= 300
@@ -409,7 +362,6 @@ void main()
                        mix(dSt, max(dSh, dSt), haveShallowLine),
                        haveSteepLine);
       d = mix(d, dLine, doLineBlend);
-//#crisp{
 #if __VERSION__ >= 300
       if (any(notEqual((iw >> 5u) & 1u, (iw >> 7u) & 1u)))
       {
@@ -436,13 +388,11 @@ void main()
           d = mix(d, dLong, isLong);
         }
       }
-//#crisp}
     }
   }
 
   // Exact smoothstep(-INV_SQRT2, INV_SQRT2, d_raw): d is already multiplied by INV_SQRT2.
   MP vec4 t = isCut * clamp(d + 0.5, 0.0, 1.0);
-//#crisp{
   // sdCornerArc * scArc <= d_lin always; for BIT_ARC21 (word >= 181 > 159.5), dp > -0.5 implies d_lin > -1.0.
   bool mayArc21 = hasHiFlags && any(greaterThan(rawInfo, vec4(159.5 / 255.0)));
   MP vec4 act21 = vec4(0.0);
@@ -461,14 +411,7 @@ void main()
     FRAG_OUT = vec4(P_CENTER, 1.0);
     return;
   }
-//#crisp}
-//#plain   if (dot(t, vec4(1.0)) <= 1e-4)
-//#plain   {
-//#plain     FRAG_OUT = vec4(P_CENTER, 1.0);
-//#plain     return;
-//#plain   }
 
-//#crisp{
   // Zero-neighbor-fetch C1 curves on surviving corners only:
   // plain bevels (doLineBlend == 0), isolated flat-wall 45-deg corners (BIT_ARC45),
   // and strictly convex flat -> 2:1 -> 45-deg curves (BIT_ARC21).
@@ -525,14 +468,12 @@ void main()
     }
     t = isCut * clamp(d + 0.5, 0.0, 1.0);
   }
-//#crisp}
 
   MP vec4 ratios = t * t * (3.0 - 2.0 * t);
 
   // ============================================================================================
   // xBRZ: drawing the corners (0, 90, 180, 270 degrees); neighbor color is fetched only when ratio > 0
   // ============================================================================================
-//#crisp{
   MP float sumR = dot(ratios, vec4(1.0));
   if (sumR <= 1e-4)
   {
@@ -593,18 +534,6 @@ void main()
     FRAG_OUT = vec4(res, 1.0);
     return;
   }
-//#crisp}
-//#plain #if __VERSION__ >= 300
-//#plain   MP vec4 secondPix = vec4((iw >> 3u) & 1u);
-//#plain #else
-//#plain   MP vec4 secondPix = FLAG(info, BIT_SEC);
-//#plain #endif
-//#plain   MP vec3 res = P_CENTER;
-//#plain   if (ratios.z > 0.0) { vec2 bo = secondPix.z > 0.0 ? vec2( 0., 1.) : vec2( 1., 0.); res = mix(res, P(bo.x, bo.y), ratios.z); }
-//#plain   if (ratios.y > 0.0) { vec2 bo = secondPix.y > 0.0 ? vec2( 1., 0.) : vec2( 0.,-1.); res = mix(res, P(bo.x, bo.y), ratios.y); }
-//#plain   if (ratios.x > 0.0) { vec2 bo = secondPix.x > 0.0 ? vec2( 0.,-1.) : vec2(-1., 0.); res = mix(res, P(bo.x, bo.y), ratios.x); }
-//#plain   if (ratios.w > 0.0) { vec2 bo = secondPix.w > 0.0 ? vec2(-1., 0.) : vec2( 0., 1.); res = mix(res, P(bo.x, bo.y), ratios.w); }
-//#plain   FRAG_OUT = vec4(res, 1.0);
 }
 
 #endif

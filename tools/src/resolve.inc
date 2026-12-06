@@ -1,10 +1,7 @@
 @include "header_short.inc"
 @include "license.inc"
 
-//#crisp{
 // Resolve pass of xbrz-crisp (@BACKEND_LABEL@): once per input pixel, between pass 0 and pass 1
-//#crisp}
-//#plain // Resolve pass of xbrz-freescale-multipass (@BACKEND_LABEL@)
 @STAGE_RESOLVE@
 
 @include "color.inc"
@@ -56,7 +53,6 @@ void ensureDiagPix()
   }
 }
 
-//#crisp{
 // ---- Tunables of rules 14 and 17 to 25 (distances in x/255, like XBRZ_MINC), in rule order ----
 #define XBRZ_SAME 15.0         // the tolerance of sameColor (the default tolerance, fixed here)
 #define XBRZ_TONE 20.0         // 14. the tolerance of sameTone, the colors of one stroke
@@ -126,7 +122,6 @@ float sameAsOne(vec3 c, vec3 a, vec3 b) { return (sameColor(c, a) || sameColor(c
 @include "resolve_junc20.inc"
 @include "resolve_outer.inc"
 @include "resolve_post.inc"
-//#crisp}
 
 @include "resolve_blocked.inc"
 
@@ -134,13 +129,9 @@ void main()
 {
 @RESOLVE_COORDS@
   gHaveCardI = false; gHaveDiagI = false; gHaveE = false; gHaveDiagC = false;
-//#crisp{
   gHaveCardC = false;
-//#crisp}
   vec4 info = INFO_AT(0.0, 0.0);
   bool infoZero = dot(info, vec4(1.0)) < 0.5;
-//#plain   if (infoZero) { FRAG_OUT = vec4(0.0); return; }
-//#crisp{
   if (infoZero)
   {
     if (XBRZ_MINC <= 0.0) { FRAG_OUT = vec4(0.0); return; }
@@ -149,12 +140,10 @@ void main()
     { FRAG_OUT = vec4(0.0); return; }
   }
   vec4 blockedBit = p0IsBlocked(info);
-//#crisp}
   vec4 blendResult = BLEND(info);
   vec4 weak, haveShallowLine, haveSteepLine;
   evalBlockedAndTone(info, blendResult, weak, haveShallowLine, haveSteepLine);
 
-//#crisp{
   vec4 line = FLAG(info, BIT_LINE);
   vec4 sec = FLAG(info, BIT_SEC);
   vec4 small23 = vec4(0.0);
@@ -201,9 +190,6 @@ void main()
   vec4 res = min(blendResult, vec4(1.0)) + (2.0 * small23 + 4.0 * line + 8.0 * sec + 16.0 * haveShallowLine + 64.0 * haveSteepLine) * cutFinal;
   res = mix(res, 2.0 + 4.0 + 24.0 * (1.0 - thinSteep) + 64.0 * thinSteep, isThin);
   res += 32.0 * vec4(equal(slope, vec4(3.0))) + 128.0 * vec4(equal(slope, vec4(4.0)));
-//#crisp}
-//#plain   vec4 cutPlain = vec4(greaterThan(blendResult, vec4(0.0)));
-//#plain   vec4 res = min(blendResult, vec4(1.0)) + (4.0 * FLAG(info, BIT_LINE) + 8.0 * FLAG(info, BIT_SEC) + 16.0 * haveShallowLine + 64.0 * haveSteepLine) * cutPlain;
   FRAG_OUT = res / 255.0;
 }
 

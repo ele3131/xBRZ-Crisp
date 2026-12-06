@@ -17,14 +17,12 @@ PRAGMAS_5 = """#pragma parameter XBRZ_TOL "xBRZ: equal color tolerance (x/255)" 
 #pragma parameter XBRZ_DOM "xBRZ: dominant direction threshold" 3.8 1 8 0.05
 #pragma parameter XBRZ_STEEP "xBRZ: steep/shallow line threshold" 3.2 1 6 0.1
 #pragma parameter XBRZ_MINC "xBRZ: minimum contrast to round a corner (x/255, 0 = off)" 20 0 80 2
-//#plain-default XBRZ_MINC 0
 #pragma parameter XBRZ_DIAG "xBRZ: max color distance on the diagonal (0 = off)" 100 0 160 4"""
 
 PRAGMAS_POINT = """#pragma parameter XBRZ_DOM "xBRZ: dominant direction threshold" 3.8 1 8 0.05
-//#crisp{
 #pragma parameter XBRZ_MINC "xBRZ: minimum contrast to round a corner (x/255, 0 = off)" 20 0 80 2
 #pragma parameter XBRZ_DIAG "xBRZ: max color distance on the diagonal (0 = off)" 100 0 160 4
-//#crisp}"""
+"""
 
 
 def glsl_vertex(uv_expr: str) -> str:
@@ -140,22 +138,14 @@ COMPAT_VARYING vec4 TEX3;
 uniform mat4 MVPMatrix;
 uniform COMPAT_PRECISION vec2 OutputSize;
 uniform COMPAT_PRECISION vec2 TextureSize;
-//#crisp{
 uniform COMPAT_PRECISION vec2 PassPrev4TextureSize;
 uniform COMPAT_PRECISION vec2 PassPrev4InputSize;
-//#crisp}
-//#plain uniform COMPAT_PRECISION vec2 PassPrev3TextureSize;
-//#plain uniform COMPAT_PRECISION vec2 PassPrev3InputSize;
 
 void main()
 {
     gl_Position = MVPMatrix * VertexCoord;
-//#crisp{
     vec2 origTex = PassPrev4TextureSize;
     vec2 origIn = PassPrev4InputSize;
-//#crisp}
-//#plain     vec2 origTex = PassPrev3TextureSize;
-//#plain     vec2 origIn = PassPrev3InputSize;
     vec2 sc = OutputSize / origIn;
     float scArea = (sc.x * sc.y) * 0.7071067811865475;
     float sx2 = sc.x * sc.x, sy2 = sc.y * sc.y;
@@ -212,25 +202,18 @@ def slang_pass1_vertex() -> str:
 layout(location = 0) in vec4 Position;
 layout(location = 1) in vec2 TexCoord;
 layout(location = 0) out vec2 vPx;
-//#crisp{
 layout(location = 1) out vec2 vScale;
-//#crisp}
 layout(location = 2) out vec4 vScK;
 
 void main()
 {
    gl_Position = global.MVP * Position;
-//#crisp{
    vec2 origSz = params.xbrz_crisp_refpassSize.xy;
-//#crisp}
-//#plain    vec2 origSz = params.xbrz_fs_refpassSize.xy;
    vPx = TexCoord * origSz;
    vec2 sc = params.OutputSize.xy / origSz;
    float scArea = (sc.x * sc.y) * 0.7071067811865475;
    float sx2 = sc.x * sc.x, sy2 = sc.y * sc.y;
-//#crisp{
    vScale = sc;
-//#crisp}
    vScK = vec4(scArea * inversesqrt(vec3(sx2 + sy2, 4.0 * sx2 + sy2, sx2 + 4.0 * sy2)), scArea);
 }"""
 
@@ -252,18 +235,14 @@ layout(std140, set = 0, binding = 0) uniform UBO
 {{
 \tmat4 MVP;
 \tfloat XBRZ_DOM;
-//#crisp{{
 \tfloat XBRZ_MINC;
 \tfloat XBRZ_DIAG;
-//#crisp}}
 }} global;
 
 {PRAGMAS_POINT}
 #define XBRZ_DOM global.XBRZ_DOM
-//#crisp{{
 #define XBRZ_MINC global.XBRZ_MINC
 #define XBRZ_DIAG global.XBRZ_DIAG
-//#crisp}}
 
 {vtx}
 
@@ -316,24 +295,17 @@ layout(set = 0, binding = 2) uniform sampler2D Source;
 layout(push_constant) uniform Push
 {{
 \tvec4 SourceSize;
-//#crisp{{
 \tvec4 xbrz_crisp_refpassSize;
-//#crisp}}
-//#plain\tvec4 xbrz_fs_refpassSize;
 \tvec4 OutputSize;
 }} params;
 
 layout(std140, set = 0, binding = 0) uniform UBO
 {{
 \tmat4 MVP;
-//#crisp{{
 \tfloat XBRZ_MINC;
-//#crisp}}
 }} global;
-//#crisp{{
 #pragma parameter XBRZ_MINC "xBRZ: minimum contrast to round a corner (x/255, 0 = off)" 20 0 80 2
 #define XBRZ_MINC global.XBRZ_MINC
-//#crisp}}
 
 {vtx}
 
@@ -345,14 +317,9 @@ layout(set = 0, binding = 2) uniform sampler2D Source;
 // the input of the first pass (the preset's reference pass), which is the original image unless
 // other shaders run before xBRZ
 ivec2 gIpx = ivec2(0), gMaxI = ivec2(0);
-//#crisp{{
 layout(set = 0, binding = 3) uniform sampler2D xbrz_crisp_refpass;
 #define ORIG_SIZE params.xbrz_crisp_refpassSize
 #define P(x,y) texelFetch(xbrz_crisp_refpass, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0).rgb
-//#crisp}}
-//#plain layout(set = 0, binding = 3) uniform sampler2D xbrz_fs_refpass;
-//#plain #define ORIG_SIZE params.xbrz_fs_refpassSize
-//#plain #define P(x,y) texelFetch(xbrz_fs_refpass, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0).rgb
 #define OUT_SIZE params.OutputSize
 #define ORIG_INPUT_SIZE ORIG_SIZE
 #define INFO_RAW(x, y) texelFetch(Source, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0)""",
@@ -405,10 +372,7 @@ ivec2 gIpx = ivec2(0), gMaxI = ivec2(0);
 layout(push_constant) uniform Push
 {{
 \tvec4 SourceSize;
-//#crisp{{
 \tvec4 xbrz_crisp_refpassSize;
-//#crisp}}
-//#plain\tvec4 xbrz_fs_refpassSize;
 \tvec4 OutputSize;
 }} params;
 
@@ -421,9 +385,7 @@ layout(std140, set = 0, binding = 0) uniform UBO
 
 #pragma stage fragment
 layout(location = 0) in vec2 vPx;
-//#crisp{{
 layout(location = 1) in vec2 vScale;
-//#crisp}}
 layout(location = 2) in vec4 vScK;
 layout(location = 0) out vec4 FragColor;
 #define FRAG_OUT FragColor
@@ -431,24 +393,16 @@ layout(location = 0) out vec4 FragColor;
 layout(set = 0, binding = 2) uniform sampler2D Source;
 // the input of the first pass (the preset's reference pass), which is the original image unless
 // other shaders run before xBRZ
-//#crisp{{
 layout(set = 0, binding = 3) uniform sampler2D xbrz_crisp_refpass;
 #define ORIG_SIZE params.xbrz_crisp_refpassSize
 #define P_CENTER texelFetch(xbrz_crisp_refpass, ipx, 0).rgb
 #define P(x,y) texelFetch(xbrz_crisp_refpass, clamp(ipx + ivec2(int(x), int(y)), ivec2(0), maxOrig), 0).rgb
-//#crisp}}
-//#plain layout(set = 0, binding = 3) uniform sampler2D xbrz_fs_refpass;
-//#plain #define ORIG_SIZE params.xbrz_fs_refpassSize
-//#plain #define P_CENTER texelFetch(xbrz_fs_refpass, ipx, 0).rgb
-//#plain #define P(x,y) texelFetch(xbrz_fs_refpass, clamp(ipx + ivec2(int(x), int(y)), ivec2(0), maxOrig), 0).rgb
 #define OUT_SIZE params.OutputSize
 #define INFO_CENTER texelFetch(Source, ipx, 0)""",
             "@PASS1_COORDS@": """  ivec2 maxOrig = ivec2(ORIG_SIZE.xy) - ivec2(1);
   ivec2 ipx = clamp(ivec2(floor(vPx)), ivec2(0), maxOrig);""",
-            "@PASS1_POS@": """//#crisp{
-  vec2 scale = vScale;
+            "@PASS1_POS@": """  vec2 scale = vScale;
   float scArea = vScK.w;
-//#crisp}
   vec3 scK = vScK.xyz;
   vec2 pos = clamp(vPx - vec2(ipx), vec2(0.0), vec2(1.0)) - vec2(0.5);""",
         }
@@ -470,16 +424,12 @@ layout(set = 0, binding = 3) uniform sampler2D xbrz_crisp_refpass;
 {vtx}
 #ifdef PARAMETER_UNIFORM
 uniform COMPAT_PRECISION float XBRZ_DOM;
-//#crisp{{
 uniform COMPAT_PRECISION float XBRZ_MINC;
 uniform COMPAT_PRECISION float XBRZ_DIAG;
-//#crisp}}
 #else
 #define XBRZ_DOM 3.8
-//#crisp{{
 #define XBRZ_MINC 20.0
 #define XBRZ_DIAG 100.0
-//#crisp}}
 #endif
 
 vec2 gSrcInv = vec2(0.0), gSrcMax = vec2(0.0);
@@ -511,17 +461,13 @@ vec2 gSrcInv = vec2(0.0), gSrcMax = vec2(0.0);
 #define P4(x,y) COMPAT_TEXTURE(Texture, CLAMP_SRC(coord + gSrcInv * vec2(x, y)))
 #define P(x,y) P4(x, y).rgb""",
         "@STAGE_RESOLVE@": f"""
-//#crisp{{
 #pragma parameter XBRZ_MINC "xBRZ: minimum contrast to round a corner (x/255, 0 = off)" 20 0 80 2
-//#crisp}}
 {vtx}
-//#crisp{{
 #ifdef PARAMETER_UNIFORM
 uniform COMPAT_PRECISION float XBRZ_MINC;
 #else
 #define XBRZ_MINC 20.0
 #endif
-//#crisp}}
 
 // the point pass (two passes back), whose color is xBRZ's input: the original image unless other shaders run before xBRZ
 uniform sampler2D PassPrev2Texture;
@@ -631,38 +577,22 @@ vec2 coord = vec2(0.0), ocoord = vec2(0.0), c0 = vec2(0.0);
 {vtx_out}
 
 #define MP
-//#crisp{{
 // the point pass (four passes back: pass 0, the resolve pass and the match pass come between), whose color is xBRZ's input: the original image unless other shaders run before xBRZ
 uniform sampler2D PassPrev4Texture;
 #if __VERSION__ >= 300
 uniform COMPAT_PRECISION vec2 PassPrev4InputSize;
 #define ORIG_INPUT_SIZE PassPrev4InputSize
 #endif
-//#crisp}}
-//#plain // the point pass (three passes back: pass 0 and the resolve pass come between), whose color is xBRZ's input: the original image unless other shaders run before xBRZ
-//#plain uniform sampler2D PassPrev3Texture;
-//#plain #if __VERSION__ >= 300
-//#plain uniform COMPAT_PRECISION vec2 PassPrev3InputSize;
-//#plain #define ORIG_INPUT_SIZE PassPrev3InputSize
-//#plain #endif
 // the first pass's texture and the original's can have different sizes (RetroArch rounds each one
 // up to a power of two on its own, e.g. 256 and 512 with snes9x), so each one is read with its own
 #if __VERSION__ >= 300
-//#crisp{{
 #define P_CENTER texelFetch(PassPrev4Texture, ipx, 0).rgb
 #define P(x,y) texelFetch(PassPrev4Texture, clamp(ipx + ivec2(int(x), int(y)), ivec2(0), maxOrig), 0).rgb
-//#crisp}}
-//#plain #define P_CENTER texelFetch(PassPrev3Texture, ipx, 0).rgb
-//#plain #define P(x,y) texelFetch(PassPrev3Texture, clamp(ipx + ivec2(int(x), int(y)), ivec2(0), maxOrig), 0).rgb
 #define INFO_CENTER texelFetch(Texture, ipx, 0)
 #else
 #define CLAMP_ORIG(uv) min((uv), origMax)
-//#crisp{{
 #define P_CENTER COMPAT_TEXTURE(PassPrev4Texture, CLAMP_ORIG(ocoord)).rgb
 #define P(x,y) COMPAT_TEXTURE(PassPrev4Texture, CLAMP_ORIG(ocoord + origInv * vec2(x, y))).rgb
-//#crisp}}
-//#plain #define P_CENTER COMPAT_TEXTURE(PassPrev3Texture, CLAMP_ORIG(ocoord)).rgb
-//#plain #define P(x,y) COMPAT_TEXTURE(PassPrev3Texture, CLAMP_ORIG(ocoord + origInv * vec2(x, y))).rgb
 #define INFO(uv) COMPAT_TEXTURE(Texture, uv)
 #define INFO_CENTER INFO(coord)
 #endif""",
@@ -677,10 +607,8 @@ uniform COMPAT_PRECISION vec2 PassPrev4InputSize;
   vec2 coord = (ipxF + vec2(0.5)) * srcInv;
   vec2 ocoord = (ipxF + vec2(0.5)) * origInv;
 #endif""",
-        "@PASS1_POS@": """//#crisp{
-  vec2 scale = TEX0.zw;
+        "@PASS1_POS@": """  vec2 scale = TEX0.zw;
   float scArea = TEX1.w;
-//#crisp}
   vec3 scK = TEX1.xyz;
 #if __VERSION__ >= 300
   vec2 pos = clamp(vTexCoord - vec2(ipx), vec2(0.0), vec2(1.0)) - vec2(0.5);

@@ -1,9 +1,5 @@
-//#crisp{
 // xBRZ crisp: xBRZ freescale that only rounds corners between clearly different colors.
 // See xbrz-crisp-pass0 for the full numbered rule catalog and pipeline overview.
-//#crisp}
-//#plain // xBRZ freescale, multipass: xBRZ at any scale factor, in four passes.
-//#plain // See xbrz-freescale-pass0 / xbrz-crisp-pass0 for the full numbered rule catalog.
 /*
    Hyllian's xBR-vertex code and texel mapping
    Copyright (C) 2011/2016 Hyllian - sergiogdb@gmail.com
@@ -39,14 +35,9 @@
 // * of the file, but you are not obligated to do so. If you do not wish to   *
 // * do so, delete this exception statement from your version.                *
 // ****************************************************************************
-//#crisp{
 // Resolve pass of xbrz-crisp (OpenGL / GLES): once per input pixel, between pass 0 and pass 1
-//#crisp}
-//#plain // Resolve pass of xbrz-freescale-multipass (OpenGL / GLES)
 
-//#crisp{
 #pragma parameter XBRZ_MINC "xBRZ: minimum contrast to round a corner (x/255, 0 = off)" 20 0 80 2
-//#crisp}
 #if defined(VERTEX)
 
 #if __VERSION__ >= 130
@@ -112,13 +103,11 @@ uniform sampler2D Texture;
 COMPAT_VARYING vec4 TEX0;
 #define vTexCoord TEX0.xy
 #define FRAG_OUT FragColor
-//#crisp{
 #ifdef PARAMETER_UNIFORM
 uniform COMPAT_PRECISION float XBRZ_MINC;
 #else
 #define XBRZ_MINC 20.0
 #endif
-//#crisp}
 
 // the point pass (two passes back), whose color is xBRZ's input: the original image unless other shaders run before xBRZ
 uniform sampler2D PassPrev2Texture;
@@ -323,7 +312,6 @@ void ensureDiagPix()
   }
 }
 
-//#crisp{
 // ---- Tunables of rules 14 and 17 to 25 (distances in x/255, like XBRZ_MINC), in rule order ----
 #define XBRZ_SAME 15.0         // the tolerance of sameColor (the default tolerance, fixed here)
 #define XBRZ_TONE 20.0         // 14. the tolerance of sameTone, the colors of one stroke
@@ -1281,8 +1269,6 @@ void evalPostRules(bool ranRing, vec4 blockedBit, vec4 weak, inout vec4 line, ve
     }
   }
 }
-//#crisp}
-
 void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
                         out vec4 weak, out vec4 haveShallowLine, out vec4 haveSteepLine)
 {
@@ -1299,7 +1285,6 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
 
     // ---- 2. Diagonal limit: a blocked corner is cut only where it continues a cut ----
     vec4 chain = vec4(max(aA.x, aB.x), max(aC.y, aD.y), max(aA.z, aB.z), max(aC.w, aD.w));
-//#crisp{
     if (XBRZ_MINC > 0.0)
     {
       // A blocked 45-deg cut must not chain off a diagonal neighbor's 2:1 cut whose short edge
@@ -1337,7 +1322,6 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
         chain = mix(chain, max(chSafe, okFar), chFarOnly);
       }
     }
-//#crisp}
     vec4 ln0 = FLAG(info, BIT_LINE);
     vec4 lineB = blocked * ln0 * vec4(greaterThan(blendResult, vec4(0.0))) * (1.0 - chain);
     vec4 meet = vec4(0.0);
@@ -1355,7 +1339,6 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
       meet = p0ActiveCut(nO) * FLAG(nO, BIT_LINE)
            * max(1.0 - abs(FLAG(nO, BIT_SEC) - sec2), abs(FLAG(nO, BIT_SEC) - sec2) * sameE)
            * ln0;
-//#crisp{
       if (XBRZ_MINC > 0.0)
       {
         // A blocked line corner whose 2:1 partner (iB.z/iD.z) draws a steep/shallow 2:1 line
@@ -1383,9 +1366,7 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
           meet = max(meet, m21 * max((1.0 - flatOpp2) * samePol2, samePair2));
         }
       }
-//#crisp}
     }
-//#crisp{
     if (XBRZ_MINC > 0.0 && dot(blocked * max(chain, meet), vec4(1.0)) > 0.5)
     {
       ensureE();
@@ -1401,12 +1382,10 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
         meet *= 1.0 - blocked;
       }
     }
-//#crisp}
     blendResult *= max(1.0 - blocked, max(chain, meet));
 
     // ---- 1. Minimum contrast: a weak corner is cut only inside a cut diagonal (or paired with a strong same-slope 2:1 opposite corner) ----
     vec4 wKeep1 = vec4(min(aA.x, aB.x), min(aC.y, aD.y), min(aA.z, aB.z), min(aC.w, aD.w));
-//#crisp{
     if (XBRZ_MINC > 0.0 && dot(weak, vec4(1.0)) > 0.5)
     {
       vec4 st1 = FLAG(info, BIT_STEEP), sh1 = FLAG(info, BIT_SHALLOW);
@@ -1421,7 +1400,6 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
         wKeep1 = max(wKeep1, oppWeak1 * sPair1);
       }
     }
-//#crisp}
     blendResult *= mix(vec4(1.0), wKeep1, weak);
   }
 
@@ -1459,13 +1437,9 @@ void main()
   ocoord = coord * TextureSize * gOrigInv;
 #endif
   gHaveCardI = false; gHaveDiagI = false; gHaveE = false; gHaveDiagC = false;
-//#crisp{
   gHaveCardC = false;
-//#crisp}
   vec4 info = INFO_AT(0.0, 0.0);
   bool infoZero = dot(info, vec4(1.0)) < 0.5;
-//#plain   if (infoZero) { FRAG_OUT = vec4(0.0); return; }
-//#crisp{
   if (infoZero)
   {
     if (XBRZ_MINC <= 0.0) { FRAG_OUT = vec4(0.0); return; }
@@ -1474,12 +1448,10 @@ void main()
     { FRAG_OUT = vec4(0.0); return; }
   }
   vec4 blockedBit = p0IsBlocked(info);
-//#crisp}
   vec4 blendResult = BLEND(info);
   vec4 weak, haveShallowLine, haveSteepLine;
   evalBlockedAndTone(info, blendResult, weak, haveShallowLine, haveSteepLine);
 
-//#crisp{
   vec4 line = FLAG(info, BIT_LINE);
   vec4 sec = FLAG(info, BIT_SEC);
   vec4 small23 = vec4(0.0);
@@ -1526,9 +1498,6 @@ void main()
   vec4 res = min(blendResult, vec4(1.0)) + (2.0 * small23 + 4.0 * line + 8.0 * sec + 16.0 * haveShallowLine + 64.0 * haveSteepLine) * cutFinal;
   res = mix(res, 2.0 + 4.0 + 24.0 * (1.0 - thinSteep) + 64.0 * thinSteep, isThin);
   res += 32.0 * vec4(equal(slope, vec4(3.0))) + 128.0 * vec4(equal(slope, vec4(4.0)));
-//#crisp}
-//#plain   vec4 cutPlain = vec4(greaterThan(blendResult, vec4(0.0)));
-//#plain   vec4 res = min(blendResult, vec4(1.0)) + (4.0 * FLAG(info, BIT_LINE) + 8.0 * FLAG(info, BIT_SEC) + 16.0 * haveShallowLine + 64.0 * haveSteepLine) * cutPlain;
   FRAG_OUT = res / 255.0;
 }
 

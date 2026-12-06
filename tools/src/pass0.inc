@@ -1,10 +1,7 @@
 @include "header.inc"
 @include "license.inc"
 
-//#crisp{
 // Pass 0 of xbrz-crisp (@BACKEND_LABEL@)
-//#crisp}
-//#plain // Pass 0 of xbrz-freescale-multipass (@BACKEND_LABEL@)
 @STAGE_PASS0@
 
 #define BLEND_NONE 0

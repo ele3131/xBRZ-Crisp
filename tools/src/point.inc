@@ -1,15 +1,10 @@
-//#crisp{
 // xBRZ crisp, point pass (@BACKEND_LABEL@): xBRZ's decision at each point where 4 pixels meet, made once.
-//#crisp}
-//#plain // xBRZ freescale multipass, point pass (@BACKEND_LABEL@): xBRZ's decision at each point where 4 pixels meet, made once.
 //
 // xBRZ decides each point where 4 pixels meet once (its preprocessing) and the 4 pixels around the point
 // use that decision. This pass does the same: each pixel decides the point at its bottom-right corner and
 // writes the blend type of the 4 pixels there in the alpha channel, next to its own color, so pass 0 reads
 // the decisions of the 4 points around a pixel with the colors it reads anyway.
-//#crisp{
 // The crisp rules that decide a point (31, 36 and 46) run here too.
-//#crisp}
 // Every later pass reads the image from this pass's color.
 @include "license.inc"
 
@@ -30,7 +25,6 @@ const float POINT_TIE_EPS = 1e-4;
 
 #define PY(x,y) toYCbCr(P(x, y))
 
-//#crisp{
 #define CRISP_RULES (XBRZ_MINC > 0.0 && XBRZ_DIAG > 0.0)
 
 // ============================================================================================
@@ -101,7 +95,6 @@ bool crossWinCore(vec3 bg, vec3 st1, vec3 st2, float dStrokeSq)
 }
 
 @include "point_checker46.inc"
-//#crisp}
 
 // xBRZ decides each point where 4 pixels meet (its preprocessing) from the 4x4 pixels around it. The
 // 2x2 at the point is f g / j k, with xBRZ's letters (the 4x4 without its corners a, d, m and p):
@@ -138,7 +131,6 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
     if (!eqFG && !eqGK) r.y = t;
     if (!eqFJ && !eqJK) r.z = t;
   }
-//#crisp{
   if (CRISP_RULES)
   {
     // On a 3-color T-junction (one straight 2-pixel wall, so only one corner of the 2x2 is cut),
@@ -253,7 +245,6 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
       }
     }
   }
-//#crisp}
   return r;
 }
 

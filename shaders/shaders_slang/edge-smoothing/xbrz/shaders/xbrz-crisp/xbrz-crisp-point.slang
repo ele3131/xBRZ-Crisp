@@ -1,18 +1,13 @@
 #version 310 es
 precision highp float;
 precision highp int;
-//#crisp{
 // xBRZ crisp, point pass (Vulkan / slang): xBRZ's decision at each point where 4 pixels meet, made once.
-//#crisp}
-//#plain // xBRZ freescale multipass, point pass (Vulkan / slang): xBRZ's decision at each point where 4 pixels meet, made once.
 //
 // xBRZ decides each point where 4 pixels meet once (its preprocessing) and the 4 pixels around the point
 // use that decision. This pass does the same: each pixel decides the point at its bottom-right corner and
 // writes the blend type of the 4 pixels there in the alpha channel, next to its own color, so pass 0 reads
 // the decisions of the 4 points around a pixel with the colors it reads anyway.
-//#crisp{
 // The crisp rules that decide a point (31, 36 and 46) run here too.
-//#crisp}
 // Every later pass reads the image from this pass's color.
 /*
    Hyllian's xBR-vertex code and texel mapping
@@ -59,22 +54,17 @@ layout(std140, set = 0, binding = 0) uniform UBO
 {
 	mat4 MVP;
 	float XBRZ_DOM;
-//#crisp{
 	float XBRZ_MINC;
 	float XBRZ_DIAG;
-//#crisp}
 } global;
 
 #pragma parameter XBRZ_DOM "xBRZ: dominant direction threshold" 3.8 1 8 0.05
-//#crisp{
 #pragma parameter XBRZ_MINC "xBRZ: minimum contrast to round a corner (x/255, 0 = off)" 20 0 80 2
 #pragma parameter XBRZ_DIAG "xBRZ: max color distance on the diagonal (0 = off)" 100 0 160 4
-//#crisp}
+
 #define XBRZ_DOM global.XBRZ_DOM
-//#crisp{
 #define XBRZ_MINC global.XBRZ_MINC
 #define XBRZ_DIAG global.XBRZ_DIAG
-//#crisp}
 
 #pragma stage vertex
 layout(location = 0) in vec4 Position;
@@ -170,7 +160,6 @@ vec4 geomRamp4(vec4 a2, vec4 b2, vec4 c2, float relLim, float absLim255)
 }
 #define PY(x,y) toYCbCr(P(x, y))
 
-//#crisp{
 #define CRISP_RULES (XBRZ_MINC > 0.0 && XBRZ_DIAG > 0.0)
 
 // ============================================================================================
@@ -650,8 +639,6 @@ bool checkerEdge46(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3
   }
   return false;
 }
-//#crisp}
-
 // xBRZ decides each point where 4 pixels meet (its preprocessing) from the 4x4 pixels around it. The
 // 2x2 at the point is f g / j k, with xBRZ's letters (the 4x4 without its corners a, d, m and p):
 //   -|b|c|-
@@ -687,7 +674,6 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
     if (!eqFG && !eqGK) r.y = t;
     if (!eqFJ && !eqJK) r.z = t;
   }
-//#crisp{
   if (CRISP_RULES)
   {
     // On a 3-color T-junction (one straight 2-pixel wall, so only one corner of the 2x2 is cut),
@@ -802,7 +788,6 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
       }
     }
   }
-//#crisp}
   return r;
 }
 
