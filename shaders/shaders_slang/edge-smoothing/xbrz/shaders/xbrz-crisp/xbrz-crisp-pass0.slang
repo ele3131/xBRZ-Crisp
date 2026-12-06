@@ -895,7 +895,6 @@ float ringOutBand(vec3 E, vec3 K1, vec3 K2, vec3 X, vec3 N1, vec3 N2)
   float lE = E.x;
   return float(!withinY255(E, X, XBRZ_RING) && !withinY255(N1, X, XBRZ_RING) && !withinY255(N2, X, XBRZ_RING) && lE < X.x && lE < N1.x && lE < N2.x);
 }
-
 // ============================================================================================
 // 1. Minimum contrast
 // ============================================================================================
@@ -1241,7 +1240,6 @@ vec4 diagonalRules(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E,
   }
   return stripeEndsRule7(res, coord, pair, kept, lE, lP, lQ, A, B, C, D, E, F, G, H, I);
 }
-
 // ============================================================================================
 // 8. Line through an antialiasing pixel
 // ============================================================================================
@@ -1519,7 +1517,6 @@ vec4 lineInOtherColor(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3
   res -= 128.0 * vec4(greaterThanEqual(r, vec4(128.0))) * tint * dark;
   return res;
 }
-
 // ============================================================================================
 // The corners of E, written once in one frame
 // ============================================================================================
@@ -1596,7 +1593,6 @@ float lonePixelRedone(Win n, vec4 r, ivec4 b)
     return cutFlags(n, cornerLines(n));
   return 0.0;
 }
-
 void main()
 {
   //---------------------------------------
