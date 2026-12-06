@@ -91,8 +91,7 @@ void ensureDiagPix()
 
 // ---- Helpers of the Crisp rules ----
 vec3 gCB, gCD, gCF, gCH;
-vec4 gCutA, gCutC, gCutG, gCutI;
-bool gHaveCardC, gHaveDiagCut;
+bool gHaveCardC;
 
 void ensureCardPix()
 {
@@ -101,16 +100,6 @@ void ensureCardPix()
     gCB = toYCbCr(P( 0.0, -1.0)); gCD = toYCbCr(P(-1.0,  0.0));
     gCF = toYCbCr(P( 1.0,  0.0)); gCH = toYCbCr(P( 0.0,  1.0));
     gHaveCardC = true;
-  }
-}
-void ensureDiagCut()
-{
-  ensureDiagInfo();
-  if (!gHaveDiagCut)
-  {
-    gCutA = p0CutNoWeak(gIA); gCutC = p0CutNoWeak(gIC);
-    gCutG = p0CutNoWeak(gIG); gCutI = p0CutNoWeak(gII);
-    gHaveDiagCut = true;
   }
 }
 
@@ -146,16 +135,19 @@ void main()
 @RESOLVE_COORDS@
   gHaveCardI = false; gHaveDiagI = false; gHaveE = false; gHaveDiagC = false;
 //#crisp{
-  gHaveCardC = false; gHaveDiagCut = false;
+  gHaveCardC = false;
 //#crisp}
   vec4 info = INFO_AT(0.0, 0.0);
   bool infoZero = dot(info, vec4(1.0)) < 0.5;
 //#plain   if (infoZero) { FRAG_OUT = vec4(0.0); return; }
 //#crisp{
-  if (infoZero && XBRZ_MINC <= 0.0) { FRAG_OUT = vec4(0.0); return; }
-  ensureCardInfo();
-  if (infoZero && dot(p0DrawsLine(cardSameV(gIB, gID, gIF, gIH)) + p0DrawsLine(cardSameH(gIB, gID, gIF, gIH)), vec4(1.0)) < 0.5)
-  { FRAG_OUT = vec4(0.0); return; }
+  if (infoZero)
+  {
+    if (XBRZ_MINC <= 0.0) { FRAG_OUT = vec4(0.0); return; }
+    ensureCardInfo();
+    if (dot(p0DrawsLine(cardSameV(gIB, gID, gIF, gIH)) + p0DrawsLine(cardSameH(gIB, gID, gIF, gIH)), vec4(1.0)) < 0.5)
+    { FRAG_OUT = vec4(0.0); return; }
+  }
   vec4 blockedBit = p0IsBlocked(info);
 //#crisp}
   vec4 blendResult = BLEND(info);
@@ -174,23 +166,22 @@ void main()
   {
     if (anyCut(blendResult))
     {
+      ensureCardInfo();
       ensureCardPix();
       ensureE();
 
       dE1Sq = vec4(distSqY(gCE, gCB), distSqY(gCE, gCD), distSqY(gCE, gCF), distSqY(gCE, gCH));
       dLOSq = vec4(distSqY(gCD, gCB), distSqY(gCB, gCF), distSqY(gCF, gCH), distSqY(gCH, gCD));
       vec4 sECard = vec4(lessThan(dE1Sq, vec4(SQ255(XBRZ_SAME))));
-      vec4 cB = p0CutNoWeak(gIB), cD = p0CutNoWeak(gID), cF = p0CutNoWeak(gIF), cH = p0CutNoWeak(gIH);
-      vec4 oSh17 = cardOppV(gIB, gID, gIF, gIH), oSt17 = cardOppH(gIB, gID, gIF, gIH);
 
-      bool ranRing = evalOuterRules(line, dE1Sq, dLOSq, sECard, cB, cD, cF, cH, oSh17, oSt17,
+      bool ranRing = evalOuterRules(line, dE1Sq, dLOSq, sECard,
                                     blendResult, sec, haveShallowLine, haveSteepLine, dE4, cand20);
       if (ranRing)
       {
-        evalKnightAndBurr(line, sECard, cB, cD, cF, cH, dE4, cand20,
+        evalKnightAndBurr(line, sECard, dE4, cand20,
                           blendResult, sec, haveShallowLine, haveSteepLine);
       }
-      evalPostRules(ranRing, blockedBit, weak, line, dE1Sq, dLOSq, sECard, cB, cD, cF, cH, oSh17, oSt17,
+      evalPostRules(ranRing, blockedBit, weak, line, dE1Sq, dLOSq, sECard,
                     dE4, cand20, blendResult, sec, haveShallowLine, haveSteepLine, small23, hook24);
     }
 

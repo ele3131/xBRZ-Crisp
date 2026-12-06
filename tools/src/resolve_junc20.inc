@@ -18,7 +18,7 @@ float aa20(vec3 Pc, vec3 O, vec3 P2, vec3 O2, float d1, float d2)
   if (!sameColor(P2, Pc) || !sameColor(O2, O)) return 0.0;
   float acSq = distSqY(Pc, O);
   if (acSq <= SQ255(XBRZ_JUNC_FAR)) return 0.0;
-  float s = d1 + d2;
+  float s = (d1 + d2) * (1.0 / 255.0);
   return float(s * s < (XBRZ_JUNC_RAMP * XBRZ_JUNC_RAMP) * acSq);
 }
 
@@ -68,16 +68,18 @@ Roles makeRoles(vec2 v, vec2 h, vec3 cv, vec3 ch, vec3 cvh, vec3 cvmh, vec3 chmv
   return r;
 }
 
-// 3x3 pre-gate for Rule 21 so outer-ring fetches can be skipped when no corner matches a straight/shaded line
-bool line21Seed(vec3 u, vec3 uw, vec3 umw)
+// 3x3 pre-gate for Rule 21 so outer-ring fetches can be skipped when no corner matches a straight/shaded line.
+// Returns 2.0 for a shaded-line seed, 1.0 for a same-color seed, 0.0 otherwise.
+float line21SeedCode(vec3 u, vec3 uw, vec3 umw)
 {
-  return sameColor(u, uw) || (withinY255(u, uw, XBRZ_MINC) && withinY255(u, umw, XBRZ_MINC) && sameColor(uw, umw));
+  float dUuwSq = distSqY(u, uw);
+  if (dUuwSq < SQ255(XBRZ_MINC) && withinY255(u, umw, XBRZ_MINC) && sameColor(uw, umw)) return 2.0;
+  return dUuwSq < SQ255(XBRZ_SAME) ? 1.0 : 0.0;
 }
 
 // ---- 21. A straight line does not bend ----
-vec2 straight21(Roles r, vec3 E, float ln, float uwSq, float euSq, float ewSq)
+vec2 straight21(Roles r, vec3 E, float ln, float uwSq, float euSq, float ewSq, bool shadedLine)
 {
-  bool shadedLine = withinY255(r.u, r.uw, XBRZ_MINC) && withinY255(r.u, r.umw, XBRZ_MINC) && sameColor(r.uw, r.umw);
   float minESq = min(euSq, ewSq);
   float dEwmuSq = distSqY(E, r.wmu);
   bool sEwmu = dEwmuSq < SQ255(XBRZ_SAME);

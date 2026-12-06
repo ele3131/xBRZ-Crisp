@@ -74,15 +74,31 @@ float thinEnd(vec2 r, vec2 other, bool steep, float xLine)
   r = steep ? stepSlope(r, other, xLine, 0.0) : stepSlope(other, r, 0.0, xLine);
   return (r.x >= 3.0 && r.y == (steep ? 1.0 : 2.0)) ? r.x : 0.0;
 }
+vec3 pix3x3(vec2 o)
+{
+  float d1 = abs(o.x) + abs(o.y);
+  if (d1 < 0.5) return gCE;
+  if (d1 < 1.5 && gHaveCardC) return o.y < -0.5 ? gCB : (o.y > 0.5 ? gCH : (o.x < 0.0 ? gCD : gCF));
+  if (abs(o.x) < 1.5 && abs(o.y) < 1.5 && gHaveDiagC)
+    return o.y < 0.0 ? (o.x < 0.0 ? gCA : gCC) : (o.x < 0.0 ? gCG : gCI);
+  return at(o);
+}
 bool blockedByQ3(vec2 stepOff, vec2 h, vec2 v, bool steep, vec3 pStep, vec3 pH, vec3 pV)
 {
   vec2 q3 = stepOff + (steep ? h - v : v - h);
   vec3 X3 = at(q3);
   if (withinY255(X3, pStep, XBRZ_STRAIGHT) || withinY255(X3, pH, XBRZ_STRAIGHT) || withinY255(X3, pV, XBRZ_STRAIGHT))
     return false;
-  float solid3 = sameF(X3, at(q3 + vec2(1.0, 0.0))) + sameF(X3, at(q3 - vec2(1.0, 0.0)))
-               + sameF(X3, at(q3 + vec2(0.0, 1.0))) + sameF(X3, at(q3 - vec2(0.0, 1.0)));
+  float solid3 = sameF(X3, pix3x3(q3 + vec2(1.0, 0.0))) + sameF(X3, pix3x3(q3 - vec2(1.0, 0.0)))
+               + sameF(X3, pix3x3(q3 + vec2(0.0, 1.0))) + sameF(X3, pix3x3(q3 - vec2(0.0, 1.0)));
   return solid3 > 0.5;
+}
+vec2 evalStep14(vec3 X, vec3 Y, vec2 s, vec2 a, vec2 b, bool tryRy, bool rySkipFirst)
+{
+  if (withinY255(X, Y, XBRZ_STRAIGHT_LONG)) return vec2(0.0);
+  vec2 rr = stepRun(X, Y, s, a, b, tryRy, rySkipFirst);
+  if (withinY255(X, Y, XBRZ_STRAIGHT)) rr *= vec2(greaterThanEqual(rr, vec2(3.0)));
+  return rr;
 }
 
 void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShallowLine,
@@ -90,102 +106,99 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
                  out vec4 nn, out vec4 ty, out vec4 thinN, out vec4 thinSteep)
 {
   nn = vec4(0.0); ty = vec4(0.0); thinN = vec4(0.0); thinSteep = vec4(0.0);
-  vec4 dEv14Sq = dE1Sq.xzwy, dEh14Sq = dE1Sq.yxzw;
+  vec4 dEv14Sq = dE1Sq.xzwy, dEh14Sq = dE1Sq.yxzw, minDE14Sq = min(dEv14Sq, dEh14Sq);
   vec4 lineOn = line * isCut(blendResult)
               * vec4(greaterThanEqual(max(dEv14Sq, dEh14Sq), vec4(SQ255(XBRZ_STRAIGHT_LONG))))
-              * vec4(greaterThan(min(dEv14Sq, dEh14Sq), vec4(SQ255(XBRZ_TONE))));
+              * vec4(greaterThan(minDE14Sq, vec4(SQ255(XBRZ_TONE))));
   vec4 free = vec4(equal(blendResult, vec4(0.0)));
   if (anyCut(blendResult))
   {
-    vec4 dNSq = vec4(min(dE1Sq.x, dE1Sq.y), min(dE1Sq.x, dE1Sq.z), min(dE1Sq.z, dE1Sq.w), min(dE1Sq.y, dE1Sq.w));
-    free = max(free, isCut(blendResult) * vec4(lessThan(dNSq, (XBRZ_JUNC_TONE * XBRZ_JUNC_TONE) * dLOSq))
+    free = max(free, isCut(blendResult) * vec4(lessThan(minDE14Sq, (XBRZ_JUNC_TONE * XBRZ_JUNC_TONE) * dLOSq))
                    * vec4(greaterThan(dLOSq, vec4(SQ255(XBRZ_STRAIGHT)))));
   }
+  if (!any(greaterThan(lineOn + free, vec4(0.0)))) return;
+  ensureCardInfo();
   vec4 cSt = free * p0DrawsLine(cardSameV(gIB, gID, gIF, gIH));
   vec4 cSh = free * p0DrawsLine(cardSameH(gIB, gID, gIF, gIH));
   if (!any(greaterThan(lineOn + cSt + cSh, vec4(0.0)))) return;
-  vec4 xSt = vec4(FLAG(gIB.x, BIT_STEEP), FLAG(gIF.y, BIT_STEEP), FLAG(gIH.z, BIT_STEEP), FLAG(gID.w, BIT_STEEP));
-  vec4 xSh = vec4(FLAG(gID.x, BIT_SHALLOW), FLAG(gIB.y, BIT_SHALLOW), FLAG(gIF.z, BIT_SHALLOW), FLAG(gIH.w, BIT_SHALLOW));
   ensureE();
   vec3 E0 = gCE;
-  for (int k = 0; k < 4; k++)
+  if (any(greaterThan(lineOn, vec4(0.0))))
   {
-    vec4 m = vec4(float(k == 0), float(k == 1), float(k == 2), float(k == 3));
-    if (dot(m, lineOn + cSt + cSh) <= 0.0) continue;
-    vec2 v = k == 0 ? vX : (k == 1 ? vY : (k == 2 ? vZ : vW));
-    vec2 h = k == 0 ? hX : (k == 1 ? hY : (k == 2 ? hZ : hW));
-    float lo = dot(m, lineOn), xs = dot(m, xSt), xh = dot(m, xSh);
-    bool ryOk = dot(m, dLOSq) <= SQ255(XBRZ_TONE);
-    vec3 vPix = gHaveCardC ? (k == 0 ? gCB : (k == 1 ? gCF : (k == 2 ? gCH : gCD))) : vec3(0.0);
-    vec3 hPix = gHaveCardC ? (k == 0 ? gCD : (k == 1 ? gCB : (k == 2 ? gCF : gCH))) : vec3(0.0);
-    bool haveVPix = gHaveCardC, haveHPix = gHaveCardC;
-    bool steepOk = false, shallowOk = false;
-    if (dot(m, cSt) > 0.0)
+    for (int k = 0; k < 4; k++)
     {
-      if (!haveVPix) { vPix = at(v); haveVPix = true; }
-      steepOk = withinY255(vPix, E0, XBRZ_THIN_TONE);
+      vec4 m = vec4(float(k == 0), float(k == 1), float(k == 2), float(k == 3));
+      if (dot(m, lineOn) <= 0.0) continue;
+      vec2 v = k == 0 ? vX : (k == 1 ? vY : (k == 2 ? vZ : vW));
+      vec2 h = k == 0 ? hX : (k == 1 ? hY : (k == 2 ? hZ : hW));
+      bool ryOk = dot(m, dLOSq) <= SQ255(XBRZ_TONE);
+      vec3 vPix = gHaveCardC ? (k == 0 ? gCB : (k == 1 ? gCF : (k == 2 ? gCH : gCD))) : at(v);
+      vec3 hPix = gHaveCardC ? (k == 0 ? gCD : (k == 1 ? gCB : (k == 2 ? gCF : gCH))) : at(h);
+      vec2 r0 = dot(m, dEv14Sq) >= SQ255(XBRZ_STRAIGHT_LONG) ? evalStep14(E0, vPix, vec2(0.0), v, h, ryOk, true) : vec2(0.0);
+      vec2 r1 = dot(m, dEh14Sq) >= SQ255(XBRZ_STRAIGHT_LONG) ? evalStep14(E0, hPix, vec2(0.0), h, v, ryOk, true) : vec2(0.0);
+      vec2 sl = stepSlope(r0, r1, dot(m, haveSteepLine), dot(m, haveShallowLine));
+      if (sl.x > 0.0 && blockedByQ3(vec2(0.0), h, v, sl.y == 1.0, E0, hPix, vPix)) sl = vec2(0.0);
+      nn += m * sl.x;
+      ty += m * sl.y;
     }
-    float thinS = 0.0;
-    vec2 r0 = vec2(0.0), r1 = vec2(0.0), r2 = vec2(0.0), r3 = vec2(0.0), r4 = vec2(0.0), r5 = vec2(0.0);
-    for (int j = 0; j < 6; j++)
+  }
+  if (any(greaterThan(cSt + cSh, vec4(0.0))))
+  {
+    vec4 xSt = vec4(FLAG(gIB.x, BIT_STEEP), FLAG(gIF.y, BIT_STEEP), FLAG(gIH.z, BIT_STEEP), FLAG(gID.w, BIT_STEEP));
+    vec4 xSh = vec4(FLAG(gID.x, BIT_SHALLOW), FLAG(gIB.y, BIT_SHALLOW), FLAG(gIF.z, BIT_SHALLOW), FLAG(gIH.w, BIT_SHALLOW));
+    for (int k = 0; k < 4; k++)
     {
-      if (j == 4)
+      vec4 m = vec4(float(k == 0), float(k == 1), float(k == 2), float(k == 3));
+      if (dot(m, cSt + cSh) <= 0.0) continue;
+      vec2 v = k == 0 ? vX : (k == 1 ? vY : (k == 2 ? vZ : vW));
+      vec2 h = k == 0 ? hX : (k == 1 ? hY : (k == 2 ? hZ : hW));
+      float thinS = 0.0, thinSh = 0.0;
+      if (dot(m, cSt) > 0.0)
       {
-        if (steepOk)
+        vec3 vPix = gHaveCardC ? (k == 0 ? gCB : (k == 1 ? gCF : (k == 2 ? gCH : gCD))) : at(v);
+        if (withinY255(vPix, E0, XBRZ_THIN_TONE))
         {
+          float xs = dot(m, xSt);
+          vec3 v2Pix = at(v + v);
+          vec2 r2 = evalStep14(vPix, v2Pix, v, v, h, true, false);
+          vec2 r3 = vec2(0.0);
+          if (max(r2.x, r2.y * xs) >= 3.0)
+          {
+            vec3 vhPix = gHaveDiagC ? (k == 0 ? gCA : (k == 1 ? gCC : (k == 2 ? gCI : gCG))) : at(v + h);
+            r3 = evalStep14(vPix, vhPix, v, h, v, true, false);
+          }
           thinS = thinEnd(r2, r3, true, xs);
           if (thinS > 0.0)
           {
             vec3 vhPix = gHaveDiagC ? (k == 0 ? gCA : (k == 1 ? gCC : (k == 2 ? gCI : gCG))) : at(v + h);
-            if (blockedByQ3(v, h, v, true, vPix, vhPix, at(2.0 * v))) thinS = 0.0;
+            if (blockedByQ3(v, h, v, true, vPix, vhPix, v2Pix)) thinS = 0.0;
           }
         }
-        if (thinS == 0.0 && dot(m, cSh) > 0.0)
-        {
-          if (!haveHPix) { hPix = at(h); haveHPix = true; }
-          shallowOk = withinY255(hPix, E0, XBRZ_THIN_TONE);
-        }
       }
-      vec2 s = vec2(0.), a = v, b = h;
-      bool need = lo > 0.0 && dot(m, dEv14Sq) >= SQ255(XBRZ_STRAIGHT_LONG);
-      if (j == 1) { a = h; b = v; need = lo > 0.0 && dot(m, dEh14Sq) >= SQ255(XBRZ_STRAIGHT_LONG); }
-      else if (j == 2) { s = v; need = steepOk; }
-      else if (j == 3) { s = v; a = h; b = v; need = steepOk && max(r2.x, r2.y * xs) >= 3.0; }
-      else if (j == 4) { s = h; a = h; b = v; need = shallowOk; }
-      else if (j == 5) { s = h; need = shallowOk && max(r4.x, r4.y * xh) >= 3.0; }
-      vec2 rr = vec2(0.0);
-      if (need)
+      if (thinS == 0.0 && dot(m, cSh) > 0.0)
       {
-        vec3 X = (j < 2) ? E0 : ((j < 4) ? vPix : hPix);
-        vec3 Y = (j == 0 && haveVPix) ? vPix
-               : ((j == 1 && haveHPix) ? hPix
-               : (((j == 3 || j == 5) && gHaveDiagC) ? (k == 0 ? gCA : (k == 1 ? gCC : (k == 2 ? gCI : gCG)))
-               : at(s + a)));
-        if (!withinY255(X, Y, XBRZ_STRAIGHT_LONG))
+        vec3 hPix = gHaveCardC ? (k == 0 ? gCD : (k == 1 ? gCB : (k == 2 ? gCF : gCH))) : at(h);
+        if (withinY255(hPix, E0, XBRZ_THIN_TONE))
         {
-          rr = stepRun(X, Y, s, a, b, j >= 2 || ryOk, j < 2);
-          if (withinY255(X, Y, XBRZ_STRAIGHT)) rr *= vec2(greaterThanEqual(rr, vec2(3.0)));
+          float xh = dot(m, xSh);
+          vec3 h2Pix = at(h + h);
+          vec2 r4 = evalStep14(hPix, h2Pix, h, h, v, true, false);
+          vec2 r5 = vec2(0.0);
+          if (max(r4.x, r4.y * xh) >= 3.0)
+          {
+            vec3 vhPix = gHaveDiagC ? (k == 0 ? gCA : (k == 1 ? gCC : (k == 2 ? gCI : gCG))) : at(h + v);
+            r5 = evalStep14(hPix, vhPix, h, v, h, true, false);
+          }
+          thinSh = thinEnd(r4, r5, false, xh);
+          if (thinSh > 0.0)
+          {
+            vec3 vhPix = gHaveDiagC ? (k == 0 ? gCA : (k == 1 ? gCC : (k == 2 ? gCI : gCG))) : at(h + v);
+            if (blockedByQ3(h, h, v, false, hPix, h2Pix, vhPix)) thinSh = 0.0;
+          }
         }
       }
-      if (j == 0) r0 = rr; else if (j == 1) r1 = rr; else if (j == 2) r2 = rr;
-      else if (j == 3) r3 = rr; else if (j == 4) r4 = rr; else r5 = rr;
+      thinN += m * (thinS + thinSh);
+      thinSteep += m * (thinS > 0.0 ? 1.0 : 0.0);
     }
-    float thinSh = shallowOk ? thinEnd(r4, r5, false, xh) : 0.0;
-    if (thinSh > 0.0)
-    {
-      vec3 vhPix = gHaveDiagC ? (k == 0 ? gCA : (k == 1 ? gCC : (k == 2 ? gCI : gCG))) : at(h + v);
-      if (blockedByQ3(h, h, v, false, hPix, at(2.0 * h), vhPix)) thinSh = 0.0;
-    }
-    vec2 sl = stepSlope(r0, r1, dot(m, haveSteepLine), dot(m, haveShallowLine));
-    if (sl.x > 0.0)
-    {
-      if (!haveVPix) vPix = at(v);
-      if (!haveHPix) hPix = at(h);
-      if (blockedByQ3(vec2(0.0), h, v, sl.y == 1.0, E0, hPix, vPix)) sl = vec2(0.0);
-    }
-    nn += m * sl.x;
-    ty += m * sl.y;
-    thinN += m * (thinS + thinSh);
-    thinSteep += m * (thinS > 0.0 ? 1.0 : 0.0);
   }
 }

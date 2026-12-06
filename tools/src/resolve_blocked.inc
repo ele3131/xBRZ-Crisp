@@ -4,8 +4,8 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
   weak = vec4(equal(blendResult, vec4(3.0)));
   if (max(max(info.x, info.y), max(info.z, info.w)) >= 128.0 || dot(weak, vec4(1.0)) > 0.0)
   {
-    vec4 blocked = floor(info / 128.0);
-    info = mod(info, 128.0);
+    vec4 blocked = p0IsBlocked(info);
+    info -= BIT_BLOCKED * blocked;
     ensureDiagInfo();
     vec4 aA = p0ActiveCut(gIC);
     vec4 aB = p0ActiveCut(gIG);
@@ -53,7 +53,8 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
       }
     }
 //#crisp}
-    vec4 lineB = blocked * FLAG(info, BIT_LINE) * vec4(greaterThan(blendResult, vec4(0.0))) * (1.0 - chain);
+    vec4 ln0 = FLAG(info, BIT_LINE);
+    vec4 lineB = blocked * ln0 * vec4(greaterThan(blendResult, vec4(0.0))) * (1.0 - chain);
     vec4 meet = vec4(0.0);
     if (dot(lineB, vec4(1.0)) > 0.0)
     {
@@ -68,7 +69,7 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
                         float(withinEqY255(gCE, dZ, 20.0)), float(withinEqY255(gCE, dW, 20.0)));
       meet = p0ActiveCut(nO) * FLAG(nO, BIT_LINE)
            * max(1.0 - abs(FLAG(nO, BIT_SEC) - sec2), abs(FLAG(nO, BIT_SEC) - sec2) * sameE)
-           * FLAG(info, BIT_LINE);
+           * ln0;
 //#crisp{
       if (XBRZ_MINC > 0.0)
       {
@@ -123,8 +124,8 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
 //#crisp{
     if (XBRZ_MINC > 0.0 && dot(weak, vec4(1.0)) > 0.5)
     {
-      vec4 st1 = FLAG(info, BIT_STEEP), sh1 = FLAG(info, BIT_SHALLOW), ln1 = FLAG(info, BIT_LINE);
-      vec4 is21_1 = ln1 * abs(st1 - sh1);
+      vec4 st1 = FLAG(info, BIT_STEEP), sh1 = FLAG(info, BIT_SHALLOW);
+      vec4 is21_1 = ln0 * abs(st1 - sh1);
       vec4 oppWeak1 = weak * is21_1 * isCut(blendResult.zwxy) * (1.0 - weak.zwxy) * is21_1.zwxy
                     * vec4(equal(st1, st1.zwxy)) * vec4(equal(sh1, sh1.zwxy));
       if (dot(oppWeak1, vec4(1.0)) > 0.5)
