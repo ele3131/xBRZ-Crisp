@@ -983,10 +983,11 @@ float strokeEnds(vec3 p, vec3 q, vec3 T, vec3 Tplus, vec2 coord, vec2 oMinus)
 
 float wallAt(vec2 coord, vec2 t, vec3 T)
 {
-  bool l = alike(T, at5x5(coord, vec2(t.x - 1.0, t.y))), r = alike(T, at5x5(coord, vec2(t.x + 1.0, t.y))),
-       u = alike(T, at5x5(coord, vec2(t.x, t.y - 1.0))), d = alike(T, at5x5(coord, vec2(t.x, t.y + 1.0)));
-  return float((l && (r || alike(T, at5x5(coord, vec2(t.x - 2.0, t.y))))) || (r && alike(T, at5x5(coord, vec2(t.x + 2.0, t.y)))) ||
-               (u && (d || alike(T, at5x5(coord, vec2(t.x, t.y - 2.0))))) || (d && alike(T, at5x5(coord, vec2(t.x, t.y + 2.0)))));
+  bool l = alike(T, at5x5(coord, vec2(t.x - 1.0, t.y))), r = alike(T, at5x5(coord, vec2(t.x + 1.0, t.y)));
+  if ((l && (r || alike(T, at5x5(coord, vec2(t.x - 2.0, t.y))))) || (r && alike(T, at5x5(coord, vec2(t.x + 2.0, t.y)))))
+    return 1.0;
+  bool u = alike(T, at5x5(coord, vec2(t.x, t.y - 1.0))), d = alike(T, at5x5(coord, vec2(t.x, t.y + 1.0)));
+  return float((u && (d || alike(T, at5x5(coord, vec2(t.x, t.y - 2.0))))) || (d && alike(T, at5x5(coord, vec2(t.x, t.y + 2.0)))));
 }
 
 float runWall(vec3 E, vec2 coord, vec2 d, bool haveC2, vec3 c2in)
@@ -1204,10 +1205,18 @@ vec4 diagWallRule4(vec4 res, vec4 before, vec2 coord, vec4 cut, vec4 changed, ve
   vec4 run = max(partner, vec4(l3CG, l3AI, l3CG, l3AI)) * runMask;
   if (dot(run, vec4(1.0)) > 0.0)
   {
-    float wCG = run.x + run.z > 0.0 ? max(alike(C, E) ? runWall(E, coord, vec2(1.0, -1.0), hTR, c2TR) : 0.0,
-                                          alike(E, G) ? runWall(E, coord, vec2(-1.0, 1.0), hBL, c2BL) : 0.0) : 0.0;
-    float wAI = run.y + run.w > 0.0 ? max(alike(E, I) ? runWall(E, coord, vec2(1.0, 1.0), hBR, c2BR) : 0.0,
-                                          alike(A, E) ? runWall(E, coord, vec2(-1.0, -1.0), hTL, c2TL) : 0.0) : 0.0;
+    float wCG = 0.0;
+    if (run.x + run.z > 0.0)
+    {
+      if (alike(C, E)) wCG = runWall(E, coord, vec2(1.0, -1.0), hTR, c2TR);
+      if (wCG < 0.5 && alike(E, G)) wCG = runWall(E, coord, vec2(-1.0, 1.0), hBL, c2BL);
+    }
+    float wAI = 0.0;
+    if (run.y + run.w > 0.0)
+    {
+      if (alike(E, I)) wAI = runWall(E, coord, vec2(1.0, 1.0), hBR, c2BR);
+      if (wAI < 0.5 && alike(A, E)) wAI = runWall(E, coord, vec2(-1.0, -1.0), hTL, c2TL);
+    }
     run *= vec4(wCG, wAI, wCG, wAI);
   }
   kept = max(kept, run);
@@ -1792,8 +1801,8 @@ void main()
   if (CRISP_RULES)                                                              // 32 & 33
   {
     vec4 eqPair = vec4(float(eq(B, D)), float(eq(B, F)), float(eq(F, H)), float(eq(H, D)));
-    vec4 flankAny = vec4(float(eq(D, G) || eq(B, C)), float(eq(B, A) || eq(F, I)),
-                         float(eq(F, C) || eq(H, G)), float(eq(H, I) || eq(D, A)));
+    vec4 flankAny = vec4(float(eq(D, G) && eq(B, C)), float(eq(B, A) && eq(F, I)),
+                         float(eq(F, C) && eq(H, G)), float(eq(H, I) && eq(D, A)));
     vec4 oppMax = max(vec4(dEH, dED, dEB, dEF), vec4(dEF, dEH, dED, dEB));
     vec4 ok3233 = max(1.0 - FLAG(res, BIT_LINE), vec4(lessThan(oppMax * 255.0, vec4(30.0))));
     vec4 r32gate = vec4(greaterThan(BLEND(res), vec4(0.0))) * eqPair * flankAny * ok3233

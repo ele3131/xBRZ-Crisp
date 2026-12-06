@@ -76,11 +76,11 @@ bool shadeInSq(vec3 q, vec3 c1, vec3 c2, float limSq)
 {
   return min(distSqY(q, c1), distSqY(q, c2)) < limSq;
 }
-bool thinOuter(vec2 coord, vec3 s1, vec3 s2, vec3 a1, vec3 a2, vec2 diagOff, vec3 c1, vec3 c2, float limSq)
+bool thinOuter(vec2 coord, vec3 s1, vec3 s2, vec3 a1, vec3 a2, vec2 diagOff, bool haveDiag, vec3 diagIn, vec3 c1, vec3 c2, float limSq)
 {
   if (shadeInSq(s1, c1, c2, limSq) == shadeInSq(s2, c1, c2, limSq)) return false;
   if (shadeInSq(a1, c1, c2, limSq) || shadeInSq(a2, c1, c2, limSq)) return false;
-  return !shadeInSq(PY(diagOff.x, diagOff.y), c1, c2, limSq);
+  return !shadeInSq(haveDiag ? diagIn : PY(diagOff.x, diagOff.y), c1, c2, limSq);
 }
 bool massOuter(vec2 coord, vec3 s1, vec3 s2, vec3 a1, vec3 a2, vec2 diagOff, vec3 c)
 {
@@ -196,6 +196,7 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
       vec2 m1d = bgFK ? vec2(-1.0, -1.0) : vec2(2.0, -1.0);
       vec2 m2d = bgFK ? vec2( 2.0,  2.0) : vec2(-1.0, 2.0);
       bool hasMass = false;
+      vec3 c1 = bg, c2 = bg;
       if (winT == BLEND_NORMAL && bg.x < XBRZ_X36_DARK && dStSq >= SQ255(50.0))
       {
         float farSq = min(distSqY(bg, st1), distSqY(bg, st2));
@@ -207,8 +208,8 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
             && massOuter(coord, m2s1, m2s2, m2a1, m2a2, m2d, bg))
         {
           hasMass = true;
-          vec3 c1 = PY(bgFK ? 2.0 : -1.0, -1.0);
-          vec3 c2 = PY(bgFK ? -1.0 : 2.0,  2.0);
+          c1 = PY(bgFK ? 2.0 : -1.0, -1.0);
+          c2 = PY(bgFK ? -1.0 : 2.0,  2.0);
           if ((distSqY(c1, bg) < SQ255(30.0) || distSqY(c2, bg) < SQ255(30.0))
               && distSqY(c1, st1) >= SQ255(30.0) && distSqY(c2, st2) >= SQ255(30.0))
           {
@@ -221,8 +222,8 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
       if (winT == BLEND_NONE && crossWinCore(bg, st1, st2, dStSq))
       {
         float limSq = max(SQ255(30.0), 0.64 * dStSq);
-        if (thinOuter(coord, bgFK ? kc : kb, bgFK ? kh : ke, bgFK ? kb : kc, bgFK ? kl : ki, bgFK ? vec2(2.0, -1.0) : vec2(-1.0, -1.0), st1, st2, limSq)
-            && thinOuter(coord, bgFK ? ki : kl, bgFK ? kn : ko, bgFK ? ke : kh, bgFK ? ko : kn, bgFK ? vec2(-1.0, 2.0) : vec2(2.0, 2.0), st1, st2, limSq)
+        if (thinOuter(coord, bgFK ? kc : kb, bgFK ? kh : ke, bgFK ? kb : kc, bgFK ? kl : ki, bgFK ? vec2(2.0, -1.0) : vec2(-1.0, -1.0), hasMass, c1, st1, st2, limSq)
+            && thinOuter(coord, bgFK ? ki : kl, bgFK ? kn : ko, bgFK ? ke : kh, bgFK ? ko : kn, bgFK ? vec2(-1.0, 2.0) : vec2(2.0, 2.0), hasMass, c2, st1, st2, limSq)
             && (hasMass
                 || massOuter(coord, m1s1, m1s2, m1a1, m1a2, m1d, bg)
                 || massOuter(coord, m2s1, m2s2, m2a1, m2a2, m2d, bg)))
