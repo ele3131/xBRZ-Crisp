@@ -172,6 +172,12 @@ const float TIE_EPS = 1e-5;
 float tieEps(float d) { return TIE_EPS; }
 #endif
 
+// Canonical 4-tier perceptual distance scale (YCbCr /255 units), shared across all decision passes
+#define XBRZ_TIER_SAME     15.0  // indistinguishable / same flat color
+#define XBRZ_TIER_TONE     20.0  // gentle shade / same tonal ramp
+#define XBRZ_TIER_DISTINCT 40.0  // distinct edge / material boundary
+#define XBRZ_TIER_STRONG   64.0  // high-contrast silhouette / hard outline
+
 bool withinY255(vec3 a, vec3 b, float lim)
 {
   return distSqY(a, b) < SQ255(lim);
@@ -221,9 +227,9 @@ vec4 geomRamp4(vec4 a2, vec4 b2, vec4 c2, float relLim, float absLim255)
 // Generic BLEND > 0 predicate (valid in both pass0 and post-resolve schemas)
 vec4 cut4(vec4 w) { return vec4(greaterThan(BLEND(w), vec4(0.0))); }
 
-// ---- Schema pass0 (W0 / pre-resolve): bit 7 = BIT_BLOCKED, bit 5 = BIT_TONE, blend 3 = weak ----
-vec4 p0ActiveCut(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))) * vec4(lessThan(w, vec4(BIT_BLOCKED))); }
-vec4 p0CutNoWeak(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))); }
+// ---- Schema pass0 (W0 / pre-resolve): BLEND is 0 (none), 1 (active), or 3 (weak); bit 7 = BIT_BLOCKED, bit 5 = BIT_TONE ----
+vec4 p0ActiveCut(vec4 w) { return vec4(equal(BLEND(w), vec4(1.0))) * vec4(lessThan(w, vec4(BIT_BLOCKED))); }
+vec4 p0CutNoWeak(vec4 w) { return vec4(equal(BLEND(w), vec4(1.0))); }
 vec4 p0DrawsLine(vec4 w) { return p0ActiveCut(w) * FLAG(w, BIT_LINE); }
 vec4 p0IsBlocked(vec4 w) { return step(BIT_BLOCKED, w); }
 vec4 p0IsTone(vec4 w)    { return FLAG(w, BIT_TONE); }
@@ -337,32 +343,32 @@ void ensureDiagPix()
 }
 
 // ---- Tunables of rules 14 and 17 to 25 (distances in x/255, like XBRZ_MINC), in rule order ----
-#define XBRZ_SAME 15.0         // the tolerance of sameColor (the default tolerance, fixed here)
-#define XBRZ_TONE 20.0         // 14. the tolerance of sameTone, the colors of one stroke
-#define XBRZ_STRAIGHT 64.0     // 14. minimum contrast of a straightened edge
-#define XBRZ_THIN_TONE 40.0    // 14. a pixel this close to the step pixel may take the thin end of its line
-#define XBRZ_DARK 0.3          // 14. a stroke this dark (luma) or darker may have two lighter side colors
-#define XBRZ_LONE_RAMP 1.4     // 17. not a ramp: d(L,E) + d(E,O) above this times d(L,O)
-#define XBRZ_ISO 40.0          // 19. a pixel this far from all 8 of its neighbors keeps out of their corners
-#define XBRZ_ISO_FAR 60.0      // 19. a lone pixel keeps out of a plain cut whose other neighbor is this far from it
-#define XBRZ_JUNCTION 40.0     // 20. two neighbors this far apart do not make one edge across a corner
-#define XBRZ_JUNC_NEAR 20.0    // 20. a color this close to the next pixel goes on along the cut
-#define XBRZ_JUNC_RAMP 1.06    // 20. not a junction but a ramp (aa20)
-#define XBRZ_JUNC_RAMP3 1.15   // 19. not a ramp on an isolated non-line bevel
-#define XBRZ_JUNC_AA_MIN 40.0  // 20. dark outline with an antialiasing pixel: min distance
-#define XBRZ_JUNC_AA_MAX 70.0  // 20. and max distance
-#define XBRZ_JUNC_AA_DARK 0.35 // 20. and the darkest of the three is darker than this (luma)
-#define XBRZ_JUNC_MID 0.4      // 20. the middle step of a strong ramp is more than this times the whole
-#define XBRZ_JUNC_FAR 100.0    // 20. a ramp is strong when its far end differs from E by more than this
-#define XBRZ_JUNC_GRAY 12.0    // 20. a color this close to gray (Cb and Cr, x/255) is nearly gray
-#define XBRZ_JUNC_HUE 8.0      // 20. two colors this close in hue (Cb and Cr only) are shades of one hue
-#define XBRZ_JUNC_SHADE 0.65   // 20. two shades are one outline when this much closer to each other than to E
-#define XBRZ_JUNC_TONE 0.25    // 20. E is a shade of a neighbor this much closer to it than the two neighbors are apart
-#define XBRZ_LINE_SIDE 25.0    // 21. the other neighbor of a corner differs from a straight line by this
-#define XBRZ_LINE_TONE 0.4     // 21. p and q are close shades when they differ by less than this times E's difference
-#define XBRZ_LINE_STRONG 64.0  // 21. a line this far from E is strong
-#define XBRZ_LINE_ALONG 20.0   // 21. E's color goes on along the cut when a pixel beside the corner is closer than this
-#define XBRZ_LINE_PAST 40.0    // 21. tip in an area: q differs from the pixel past E by this
+#define XBRZ_SAME XBRZ_TIER_SAME         // the tolerance of sameColor (the default tolerance, fixed here)
+#define XBRZ_TONE XBRZ_TIER_TONE         // 14. the tolerance of sameTone, the colors of one stroke
+#define XBRZ_STRAIGHT XBRZ_TIER_STRONG   // 14. minimum contrast of a straightened edge
+#define XBRZ_THIN_TONE XBRZ_TIER_DISTINCT // 14. a pixel this close to the step pixel may take the thin end of its line
+#define XBRZ_DARK 0.3                    // 14. a stroke this dark (luma) or darker may have two lighter side colors
+#define XBRZ_LONE_RAMP 1.4               // 17. not a ramp: d(L,E) + d(E,O) above this times d(L,O)
+#define XBRZ_ISO XBRZ_TIER_DISTINCT      // 19. a pixel this far from all 8 of its neighbors keeps out of their corners
+#define XBRZ_ISO_FAR 60.0                // 19. a lone pixel keeps out of a plain cut whose other neighbor is this far from it
+#define XBRZ_JUNCTION XBRZ_TIER_DISTINCT // 20. two neighbors this far apart do not make one edge across a corner
+#define XBRZ_JUNC_NEAR XBRZ_TIER_TONE    // 20. a color this close to the next pixel goes on along the cut
+#define XBRZ_JUNC_RAMP 1.06              // 20. not a junction but a ramp (aa20)
+#define XBRZ_JUNC_RAMP3 1.15             // 19. not a ramp on an isolated non-line bevel
+#define XBRZ_JUNC_AA_MIN XBRZ_TIER_DISTINCT // 20. dark outline with an antialiasing pixel: min distance
+#define XBRZ_JUNC_AA_MAX 70.0            // 20. and max distance
+#define XBRZ_JUNC_AA_DARK 0.35           // 20. and the darkest of the three is darker than this (luma)
+#define XBRZ_JUNC_MID 0.4                // 20. the middle step of a strong ramp is more than this times the whole
+#define XBRZ_JUNC_FAR 100.0              // 20. a ramp is strong when its far end differs from E by more than this
+#define XBRZ_JUNC_GRAY 12.0              // 20. a color this close to gray (Cb and Cr, x/255) is nearly gray
+#define XBRZ_JUNC_HUE 8.0                // 20. two colors this close in hue (Cb and Cr only) are shades of one hue
+#define XBRZ_JUNC_SHADE 0.65             // 20. two shades are one outline when this much closer to each other than to E
+#define XBRZ_JUNC_TONE 0.25              // 20. E is a shade of a neighbor this much closer to it than the two neighbors are apart
+#define XBRZ_LINE_SIDE 25.0              // 21. the other neighbor of a corner differs from a straight line by this
+#define XBRZ_LINE_TONE 0.4               // 21. p and q are close shades when they differ by less than this times E's difference
+#define XBRZ_LINE_STRONG XBRZ_TIER_STRONG // 21. a line this far from E is strong
+#define XBRZ_LINE_ALONG XBRZ_TIER_TONE   // 21. E's color goes on along the cut when a pixel beside the corner is closer than this
+#define XBRZ_LINE_PAST XBRZ_TIER_DISTINCT // 21. tip in an area: q differs from the pixel past E by this
 #define XBRZ_LINE_BACK 0.5     // 21. tip in an area: p and q are one background
 #define XBRZ_LONE23 100.0      // 23b. a dot this far from all 8 neighbors is far from everything
 #define XBRZ_LOOSE 60.0        // 23. a pixel this far from each of its 4 side neighbors is loose

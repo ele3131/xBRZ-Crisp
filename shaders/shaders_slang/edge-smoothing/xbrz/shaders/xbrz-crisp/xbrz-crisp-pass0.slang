@@ -567,9 +567,9 @@ layout(set = 0, binding = 2) uniform sampler2D Source;
 // Generic BLEND > 0 predicate (valid in both pass0 and post-resolve schemas)
 vec4 cut4(vec4 w) { return vec4(greaterThan(BLEND(w), vec4(0.0))); }
 
-// ---- Schema pass0 (W0 / pre-resolve): bit 7 = BIT_BLOCKED, bit 5 = BIT_TONE, blend 3 = weak ----
-vec4 p0ActiveCut(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))) * vec4(lessThan(w, vec4(BIT_BLOCKED))); }
-vec4 p0CutNoWeak(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))); }
+// ---- Schema pass0 (W0 / pre-resolve): BLEND is 0 (none), 1 (active), or 3 (weak); bit 7 = BIT_BLOCKED, bit 5 = BIT_TONE ----
+vec4 p0ActiveCut(vec4 w) { return vec4(equal(BLEND(w), vec4(1.0))) * vec4(lessThan(w, vec4(BIT_BLOCKED))); }
+vec4 p0CutNoWeak(vec4 w) { return vec4(equal(BLEND(w), vec4(1.0))); }
 vec4 p0DrawsLine(vec4 w) { return p0ActiveCut(w) * FLAG(w, BIT_LINE); }
 vec4 p0IsBlocked(vec4 w) { return step(BIT_BLOCKED, w); }
 vec4 p0IsTone(vec4 w)    { return FLAG(w, BIT_TONE); }
@@ -687,6 +687,12 @@ float tieEps(float d) { return max(TIE_EPS, 1e-3 * d); }
 const float TIE_EPS = 1e-5;
 float tieEps(float d) { return TIE_EPS; }
 #endif
+
+// Canonical 4-tier perceptual distance scale (YCbCr /255 units), shared across all decision passes
+#define XBRZ_TIER_SAME     15.0  // indistinguishable / same flat color
+#define XBRZ_TIER_TONE     20.0  // gentle shade / same tonal ramp
+#define XBRZ_TIER_DISTINCT 40.0  // distinct edge / material boundary
+#define XBRZ_TIER_STRONG   64.0  // high-contrast silhouette / hard outline
 
 bool withinY255(vec3 a, vec3 b, float lim)
 {
@@ -1295,9 +1301,9 @@ vec4 lineThroughAA(vec4 res, vec4 xbrz, vec4 contrast, vec3 B, vec3 D, vec3 F, v
   if (XBRZ_MINC <= 0.0)
     return res;
   vec4 bl = BLEND(res);
-  vec4 cut = vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))) * FLAG(res, BIT_LINE) * vec4(lessThan(res, vec4(BIT_BLOCKED)));
+  vec4 cut = vec4(equal(bl, vec4(1.0))) * FLAG(res, BIT_LINE) * vec4(lessThan(res, vec4(BIT_BLOCKED)));
   vec4 sq = vec4(lessThan(contrast, vec4(XBRZ_MINC))) * vec4(greaterThan(BLEND(xbrz), vec4(0.0))) * FLAG(xbrz, BIT_LINE)
-          * vec4(notEqual(bl, vec4(1.0))) * vec4(notEqual(bl, vec4(2.0))) * vec4(lessThan(res, vec4(BIT_BLOCKED)));
+          * vec4(notEqual(bl, vec4(1.0))) * vec4(lessThan(res, vec4(BIT_BLOCKED)));
   vec4 pair = sq * cut.zwxy;
   if (dot(pair, vec4(1.0)) <= 0.0)
     return res;
@@ -1706,7 +1712,7 @@ void main()
   // ============================================================================================
   ivec4 blendResult = ivec4(pts);
 
-  vec4 res = vec4(blendResult);
+  vec4 res = vec4(min(blendResult, ivec4(1)));
 
   vec4 dE4Sq = vec4(distSqY(B, E), distSqY(D, E), distSqY(E, F), distSqY(E, H));
   vec4 dE4 = sqrt(dE4Sq);

@@ -111,9 +111,9 @@ ivec2 gIpx = ivec2(0), gMaxI = ivec2(0);
 // Generic BLEND > 0 predicate (valid in both pass0 and post-resolve schemas)
 vec4 cut4(vec4 w) { return vec4(greaterThan(BLEND(w), vec4(0.0))); }
 
-// ---- Schema pass0 (W0 / pre-resolve): bit 7 = BIT_BLOCKED, bit 5 = BIT_TONE, blend 3 = weak ----
-vec4 p0ActiveCut(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))) * vec4(lessThan(w, vec4(BIT_BLOCKED))); }
-vec4 p0CutNoWeak(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))); }
+// ---- Schema pass0 (W0 / pre-resolve): BLEND is 0 (none), 1 (active), or 3 (weak); bit 7 = BIT_BLOCKED, bit 5 = BIT_TONE ----
+vec4 p0ActiveCut(vec4 w) { return vec4(equal(BLEND(w), vec4(1.0))) * vec4(lessThan(w, vec4(BIT_BLOCKED))); }
+vec4 p0CutNoWeak(vec4 w) { return vec4(equal(BLEND(w), vec4(1.0))); }
 vec4 p0DrawsLine(vec4 w) { return p0ActiveCut(w) * FLAG(w, BIT_LINE); }
 vec4 p0IsBlocked(vec4 w) { return step(BIT_BLOCKED, w); }
 vec4 p0IsTone(vec4 w)    { return FLAG(w, BIT_TONE); }
@@ -219,6 +219,12 @@ const float TIE_EPS = 1e-5;
 float tieEps(float d) { return TIE_EPS; }
 #endif
 
+// Canonical 4-tier perceptual distance scale (YCbCr /255 units), shared across all decision passes
+#define XBRZ_TIER_SAME     15.0  // indistinguishable / same flat color
+#define XBRZ_TIER_TONE     20.0  // gentle shade / same tonal ramp
+#define XBRZ_TIER_DISTINCT 40.0  // distinct edge / material boundary
+#define XBRZ_TIER_STRONG   64.0  // high-contrast silhouette / hard outline
+
 bool withinY255(vec3 a, vec3 b, float lim)
 {
   return distSqY(a, b) < SQ255(lim);
@@ -322,10 +328,10 @@ vec4 dropCross28(vec4 pair, vec4 sec, vec3 E, vec3 A, vec3 B, vec3 C, vec3 D, ve
                    vec4(lessThan(abs(hE - hN), vec4(0.5))) * tie);
   return pair * whole;
 }
-#define XBRZ_SAME_M 15.0 // two pixels within this are one color (sameColor of the resolve pass); rule 41
+#define XBRZ_SAME_M XBRZ_TIER_SAME // two pixels within this are one color (sameColor of the resolve pass); rule 41
 
 // ---- Rule 26: matching corners ----
-#define XBRZ_MATCH_EDGE 40.0  // E differs from one of the corner's two neighbors by more than this
+#define XBRZ_MATCH_EDGE XBRZ_TIER_DISTINCT // E differs from one of the corner's two neighbors by more than this
 #define XBRZ_MATCH_WRAP 50.0  // gap: the corner's two neighbors are within this of each other
 #define XBRZ_MATCH_LINE 30.0  // gap: so are the same two pixels of both neighbors along the cut
 

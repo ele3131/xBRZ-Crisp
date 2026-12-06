@@ -11,10 +11,10 @@
 @include "match_geom.inc"
 @include "hold28.inc"
 
-#define XBRZ_SAME_M 15.0 // two pixels within this are one color (sameColor of the resolve pass); rule 41
+#define XBRZ_SAME_M XBRZ_TIER_SAME // two pixels within this are one color (sameColor of the resolve pass); rule 41
 
 // ---- Rule 26: matching corners ----
-#define XBRZ_MATCH_EDGE 40.0  // E differs from one of the corner's two neighbors by more than this
+#define XBRZ_MATCH_EDGE XBRZ_TIER_DISTINCT // E differs from one of the corner's two neighbors by more than this
 #define XBRZ_MATCH_WRAP 50.0  // gap: the corner's two neighbors are within this of each other
 #define XBRZ_MATCH_LINE 30.0  // gap: so are the same two pixels of both neighbors along the cut
 

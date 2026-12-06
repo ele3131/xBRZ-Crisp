@@ -177,6 +177,12 @@ const float TIE_EPS = 1e-5;
 float tieEps(float d) { return TIE_EPS; }
 #endif
 
+// Canonical 4-tier perceptual distance scale (YCbCr /255 units), shared across all decision passes
+#define XBRZ_TIER_SAME     15.0  // indistinguishable / same flat color
+#define XBRZ_TIER_TONE     20.0  // gentle shade / same tonal ramp
+#define XBRZ_TIER_DISTINCT 40.0  // distinct edge / material boundary
+#define XBRZ_TIER_STRONG   64.0  // high-contrast silhouette / hard outline
+
 bool withinY255(vec3 a, vec3 b, float lim)
 {
   return distSqY(a, b) < SQ255(lim);

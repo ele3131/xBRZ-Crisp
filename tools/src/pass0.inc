@@ -272,7 +272,7 @@ void main()
   // ============================================================================================
   ivec4 blendResult = ivec4(pts);
 
-  vec4 res = vec4(blendResult);
+  vec4 res = vec4(min(blendResult, ivec4(1)));
 
   vec4 dE4Sq = vec4(distSqY(B, E), distSqY(D, E), distSqY(E, F), distSqY(E, H));
   vec4 dE4 = sqrt(dE4Sq);

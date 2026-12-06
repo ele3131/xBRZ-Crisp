@@ -7,9 +7,9 @@ vec4 lineThroughAA(vec4 res, vec4 xbrz, vec4 contrast, vec3 B, vec3 D, vec3 F, v
   if (XBRZ_MINC <= 0.0)
     return res;
   vec4 bl = BLEND(res);
-  vec4 cut = vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))) * FLAG(res, BIT_LINE) * vec4(lessThan(res, vec4(BIT_BLOCKED)));
+  vec4 cut = vec4(equal(bl, vec4(1.0))) * FLAG(res, BIT_LINE) * vec4(lessThan(res, vec4(BIT_BLOCKED)));
   vec4 sq = vec4(lessThan(contrast, vec4(XBRZ_MINC))) * vec4(greaterThan(BLEND(xbrz), vec4(0.0))) * FLAG(xbrz, BIT_LINE)
-          * vec4(notEqual(bl, vec4(1.0))) * vec4(notEqual(bl, vec4(2.0))) * vec4(lessThan(res, vec4(BIT_BLOCKED)));
+          * vec4(notEqual(bl, vec4(1.0))) * vec4(lessThan(res, vec4(BIT_BLOCKED)));
   vec4 pair = sq * cut.zwxy;
   if (dot(pair, vec4(1.0)) <= 0.0)
     return res;
