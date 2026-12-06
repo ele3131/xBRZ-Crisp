@@ -1303,8 +1303,8 @@ vec4 tieRamp(vec4 res, vec4 m39)
 #define XBRZ_DOTK40 8.0
 bool colorLess40(vec3 a, vec3 b)
 {
-  if (abs(a.x - b.x) > SAFE_EPS) return a.x < b.x;
-  if (abs(a.y - b.y) > SAFE_EPS) return a.y < b.y;
+  if (a.x != b.x) return a.x < b.x;
+  if (a.y != b.y) return a.y < b.y;
   return a.z < b.z;
 }
 bool dot40(vec2 n, vec3 c, vec3 K)
