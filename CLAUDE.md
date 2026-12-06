@@ -48,14 +48,12 @@ RetroArch compiles `.slang` shaders through its C preprocessor (`rslc`) and `.gl
 5. **GLSL ES 1.00 compatibility:**
    Avoid GLSL 1.30+-only builtins (`roundEven`, bitwise `&`/`|`/`>>`, integer textures, `texelFetch`, C-style array initializers) in shared `.inc` code; stick to float arithmetic, `floor()`, `fract()`, `step()`, `mix()`, and `COMPAT_TEXTURE`.
 
-## 3. Upstream `xbrz-freescale-multipass` Compatibility (`//#crisp`)
+## 3. Upstream `xbrz-freescale-multipass` Compatibility (`tools/plain/`)
 
-`tools/make-multipass.py` derives the 4-pass plain libretro shader (`XBRZ_MINC = 0`, rules 2, 4–7, and 10 only) directly from the generated `shaders/` files:
+The 4-pass plain libretro shader (`xbrz-freescale-multipass`, `XBRZ_MINC = 0`, rules 2, 4–7, and 10 only) is frozen in `tools/plain/` and decoupled from Crisp's `tools/src/*.inc` sources:
 
-- Wrap Crisp-only blocks in `//#crisp{` ... `//#crisp}` on their own lines (never nest `//#crisp{` blocks).
-- Prefix plain-only fallback lines with `//#plain `.
-- Keep `//#plain-default XBRZ_MINC 0` and exact header anchor strings expected by `tools/make-multipass.py`.
-- Neither `xbrz_crisp` nor `xBRZ crisp` nor leftover `//#` markers may remain outside `//#crisp{ ... //#crisp}` blocks (`make-multipass.py` enforces this automatically).
+- `tools/make-multipass.py` copies the frozen 4-pass GLSL/Slang shaders and presets directly from `tools/plain/` (no `//#crisp` / `//#plain` markers are used in `tools/src/*.inc`).
+- Never reference `w0` / `W0_RAW` / `W0_AT` / `PassPrev2Texture` / `xbrz_crisp_pass0` in `match*.inc` — `resolve.inc` packs lossless tombstones/provenance into its RGBA8 output (`tools/verify.py` enforces this statically).
 - Keep the numbered rule descriptions in `tools/src/header.inc` synchronized with the numbered rule sections in `point.inc`, `pass0.inc`, `resolve.inc`, and `match.inc`.
 
 ## 4. GPU Performance & Algorithmic Invariants
