@@ -526,6 +526,15 @@ bool chkInPhase46(vec3 a0, vec3 a1, vec3 v, float dV)
   float dp = dot(a0 - a1, v);
   return dp > 0.0 && dp * dp > 0.35 * dA * dV;
 }
+bool antiPhase1D(vec3 v0, vec3 v1, float d0, float d1)
+{
+  float dp = dot(v0, v1);
+  if (dp < 0.0 && dp * dp > 0.35 * d0 * d1) return true;
+  float dpc = dot(v0.yz, v1.yz);
+  if (dpc >= 0.0) return false;
+  float c0 = dot(v0.yz, v0.yz), c1 = dot(v1.yz, v1.yz);
+  return min(c0, c1) >= SQ255(12.0) && dpc * dpc > 0.70 * c0 * c1;
+}
 bool chkStrip1DDir46(vec2 coord, vec3 r0m1, vec3 r00, vec3 r01, vec3 r02,
                      vec3 r1m1, vec3 r10, vec3 r11, vec3 r12,
                      vec3 o00, vec3 o01, vec3 o10, vec3 o11,
@@ -534,46 +543,193 @@ bool chkStrip1DDir46(vec2 coord, vec3 r0m1, vec3 r00, vec3 r01, vec3 r02,
   // Check in-register left (-1) and right (+2) period-2 steps first (zero fetches, rejects ~95%+ non-periodic pixels)
   float c0L = distSqY(r0m1, r00), c1L = distSqY(r1m1, r10);
   float c0R = distSqY(r01, r02),  c1R = distSqY(r11, r12);
+  float d0O = distSqY(r0m1, r01), d1O = distSqY(r1m1, r11);
+  float d0E = distSqY(r00, r02),  d1E = distSqY(r10, r12);
   bool okL = min(c0L, c1L) >= SQ255(14.0)
-          && distSqY(r0m1, r01) <= min(SQ255(18.0), 0.36 * min(d0, c0L))
-          && distSqY(r1m1, r11) <= min(SQ255(18.0), 0.36 * min(d1, c1L));
+          && d0O <= min(SQ255(18.0), 0.36 * min(d0, c0L))
+          && d1O <= min(SQ255(18.0), 0.36 * min(d1, c1L));
   bool okR = min(c0R, c1R) >= SQ255(14.0)
-          && distSqY(r00, r02) <= min(SQ255(18.0), 0.36 * min(d0, c0R))
-          && distSqY(r10, r12) <= min(SQ255(18.0), 0.36 * min(d1, c1R));
-  if (!okL && !okR) return false;
+          && d0E <= min(SQ255(18.0), 0.36 * min(d0, c0R))
+          && d1E <= min(SQ255(18.0), 0.36 * min(d1, c1R));
+  float minStep4 = min(min(c0L, c1L), min(c0R, c1R));
+  bool c4ok = minStep4 >= SQ255(14.0);
+  bool mA4 = c4ok && d0E <= SQ255(6.0) && d1O <= SQ255(6.0);
+  bool mB4 = c4ok && d0O <= SQ255(6.0) && d1E <= SQ255(6.0);
+  if (!okL && !okR && !mA4 && !mB4) return false;
+  bool p1A4 = false, p1B4 = false;
+  bool oA0m = false, oA1m = false, oB0m = false, oB1m = false;
+  bool oA0e = false, oA1e = false, oB0e = false, oB1e = false;
+  bool p1A4_hc = false, p1B4_hc = false, p1A4_ex = false, p1B4_ex = false;
+  if (mA4 || mB4)
+  {
+    bool aM = mA4 && distSqY(r00, r11) <= SQ255(36.0);
+    bool bM = mB4 && distSqY(r01, r10) <= SQ255(36.0);
+    p1A4 = aM && max(d0O, d1E) <= SQ255(32.0);
+    p1B4 = bM && max(d0E, d1O) <= SQ255(32.0);
+    // Tier 2 high-contrast 1-parity 50% mesh (>=54/255) or exact-color 2D 1-parity mesh (eq(m,M), max>=72/255)
+    if (aM || bM)
+    {
+      if (min(min(d0, d1), minStep4) >= SQ255(54.0))
+      {
+        float dp1b = dot(v0, v1);
+        if (dp1b < 0.0 && dp1b * dp1b > 0.35 * d0 * d1)
+        {
+          if (aM)
+          {
+            oA0m = distSqY(o01, r00) <= SQ255(36.0) && distSqY(o00, r00) >= SQ255(14.0);
+            oA1m = distSqY(o10, r11) <= SQ255(36.0) && distSqY(o11, r11) >= SQ255(14.0);
+            p1A4_hc = (oA0m || oA1m) && (oA0m || (eq(o00, o01) && distSqY(o00, r00) >= SQ255(18.0)))
+                                     && (oA1m || (eq(o10, o11) && distSqY(o10, r11) >= SQ255(18.0)));
+          }
+          if (bM)
+          {
+            oB0m = distSqY(o00, r01) <= SQ255(36.0) && distSqY(o01, r01) >= SQ255(14.0);
+            oB1m = distSqY(o11, r10) <= SQ255(36.0) && distSqY(o10, r10) >= SQ255(14.0);
+            p1B4_hc = (oB0m || oB1m) && (oB0m || (eq(o00, o01) && distSqY(o00, r01) >= SQ255(18.0)))
+                                     && (oB1m || (eq(o10, o11) && distSqY(o10, r10) >= SQ255(18.0)));
+          }
+        }
+      }
+      if (max(d0, d1) >= SQ255(72.0))
+      {
+        if (aM && eq(r00, r11) && eq(r00, r02) && eq(r00, r1m1))
+        {
+          oA0e = eq(o01, r00) && distSqY(o00, r00) >= SQ255(14.0);
+          oA1e = eq(o10, r00) && distSqY(o11, r00) >= SQ255(14.0);
+          bool wA0 = eq(o00, o01) && min(distSqY(o00, r00), min(distSqY(o00, r01), distSqY(o00, r10))) >= SQ255(18.0);
+          bool wA1 = eq(o10, o11) && min(distSqY(o10, r00), min(distSqY(o10, r01), distSqY(o10, r10))) >= SQ255(18.0);
+          p1A4_ex = (oA0e || oA1e) && (oA0e || wA0) && (oA1e || wA1);
+        }
+        if (bM && eq(r01, r10) && eq(r01, r0m1) && eq(r01, r12))
+        {
+          oB0e = eq(o00, r01) && distSqY(o01, r01) >= SQ255(14.0);
+          oB1e = eq(o11, r01) && distSqY(o10, r01) >= SQ255(14.0);
+          bool wB0 = eq(o00, o01) && min(distSqY(o00, r01), min(distSqY(o00, r00), distSqY(o00, r11))) >= SQ255(18.0);
+          bool wB1 = eq(o10, o11) && min(distSqY(o10, r01), min(distSqY(o10, r00), distSqY(o10, r11))) >= SQ255(18.0);
+          p1B4_ex = (oB0e || oB1e) && (oB0e || wB0) && (oB1e || wB1);
+        }
+      }
+    }
+  }
+  if (!okL && !okR && !p1A4 && !p1B4 && !p1A4_hc && !p1B4_hc && !p1A4_ex && !p1B4_ex) return false;
   if (chkInPhase46(o00, o01, v0, d0) || chkInPhase46(o10, o11, v1, d1)) return false;
   // Reject 3-color zig-zag waves (solid region A beside A/B row + solid region C beside B/C row)
   if (eq(o00, o01) && eq(o10, o11) && (eq(o00, r00) || eq(o00, r01)) && (eq(o10, r10) || eq(o10, r11)))
     return false;
+  bool haveQL = false, haveQR = false;
+  vec3 q0L = vec3(0.0), q1L = vec3(0.0), q0R = vec3(0.0), q1R = vec3(0.0);
+  float c0LL = 0.0, c1LL = 0.0, c0RR = 0.0, c1RR = 0.0;
   if (okL && okR)
   {
     float c0 = min(d0, min(c0L, c0R)), c1 = min(d1, min(c1L, c1R));
-    if (max(c0, c1) < SQ255(20.0)) return false;
-    vec3 q0L = PY(p0L.x, p0L.y), q1L = PY(p1L.x, p1L.y);
-    float c0LL = distSqY(q0L, r0m1), c1LL = distSqY(q1L, r1m1);
-    bool okLL = min(c0LL, c1LL) >= SQ255(14.0)
-             && distSqY(q0L, r00) <= min(SQ255(18.0), 0.36 * min(c0, c0LL))
-             && distSqY(q1L, r10) <= min(SQ255(18.0), 0.36 * min(c1, c1LL));
-    bool wallLL = !okLL && eq(q0L, q1L) && min(c0LL, c1LL) >= SQ255(14.0);
-    if (!okLL && !wallLL) return false;
-    vec3 q0R = PY(p0R.x, p0R.y), q1R = PY(p1R.x, p1R.y);
-    float c0RR = distSqY(r02, q0R), c1RR = distSqY(r12, q1R);
-    bool okRR = min(c0RR, c1RR) >= SQ255(14.0)
-             && distSqY(r01, q0R) <= min(SQ255(18.0), 0.36 * min(c0, c0RR))
-             && distSqY(r11, q1R) <= min(SQ255(18.0), 0.36 * min(c1, c1RR));
-    bool wallRR = !okRR && eq(q0R, q1R) && min(c0RR, c1RR) >= SQ255(14.0);
-    if (okLL && okRR) return true;
-    // Wall-capped 5-column strip: wall at -2 (or +3) with 5 confirmed period-2 columns to the other side
-    if (wallLL && okRR) return true;
-    if (wallRR && okLL) return true;
-    return false;
+    if (max(c0, c1) >= SQ255(20.0))
+    {
+      q0L = PY(p0L.x, p0L.y); q1L = PY(p1L.x, p1L.y); haveQL = true;
+      c0LL = distSqY(q0L, r0m1); c1LL = distSqY(q1L, r1m1);
+      bool okLL = min(c0LL, c1LL) >= SQ255(14.0)
+               && distSqY(q0L, r00) <= min(SQ255(18.0), 0.36 * min(c0, c0LL))
+               && distSqY(q1L, r10) <= min(SQ255(18.0), 0.36 * min(c1, c1LL));
+      bool wallLL = !okLL && eq(q0L, q1L) && min(c0LL, c1LL) >= SQ255(14.0);
+      if (okLL || wallLL)
+      {
+        q0R = PY(p0R.x, p0R.y); q1R = PY(p1R.x, p1R.y); haveQR = true;
+        c0RR = distSqY(r02, q0R); c1RR = distSqY(r12, q1R);
+        bool okRR = min(c0RR, c1RR) >= SQ255(14.0)
+                 && distSqY(r01, q0R) <= min(SQ255(18.0), 0.36 * min(c0, c0RR))
+                 && distSqY(r11, q1R) <= min(SQ255(18.0), 0.36 * min(c1, c1RR));
+        bool wallRR = !okRR && eq(q0R, q1R) && min(c0RR, c1RR) >= SQ255(14.0);
+        if (okLL && okRR) return true;
+        // Wall-capped 5-column strip: wall at -2 (or +3) with 5 confirmed period-2 columns to the other side
+        if (wallLL && okRR) return true;
+        if (wallRR && okLL) return true;
+      }
+    }
+  }
+  // 1-parity shaded 50% mesh over smooth drifting background (P1A) or high-contrast/exact-M 2D-coherent background (P1B)
+  if (p1A4 || p1B4 || p1A4_hc || p1B4_hc || p1A4_ex || p1B4_ex)
+  {
+    if (!haveQL) { q0L = PY(p0L.x, p0L.y); q1L = PY(p1L.x, p1L.y); haveQL = true; c0LL = distSqY(q0L, r0m1); c1LL = distSqY(q1L, r1m1); }
+    if (min(c0LL, c1LL) >= SQ255(14.0))
+    {
+      if (!haveQR) { q0R = PY(p0R.x, p0R.y); q1R = PY(p1R.x, p1R.y); haveQR = true; c0RR = distSqY(r02, q0R); c1RR = distSqY(r12, q1R); }
+      if (min(c0RR, c1RR) >= SQ255(14.0))
+      {
+        float dL0 = distSqY(q0L, r00), dL1 = distSqY(q1L, r10);
+        float dR0 = distSqY(r01, q0R), dR1 = distSqY(r11, q1R);
+        if (p1A4 && dL0 <= SQ255(6.0) && dR1 <= SQ255(6.0) && max(dR0, dL1) <= SQ255(32.0)) return true;
+        if (p1B4 && dR0 <= SQ255(6.0) && dL1 <= SQ255(6.0) && max(dL0, dR1) <= SQ255(32.0)) return true;
+        bool wLL = eq(q0L, q1L), wRR = eq(q0R, q1R);
+        bool hcEnd = (p1A4_hc || p1B4_hc) && min(min(c0LL, c1LL), min(c0RR, c1RR)) >= SQ255(54.0);
+        bool hitA = hcEnd && p1A4_hc && ((dL0 <= SQ255(6.0) && dR1 <= SQ255(6.0))
+                                      || (wLL && dR1 <= SQ255(6.0)) || (wRR && dL0 <= SQ255(6.0)));
+        bool hitB = hcEnd && p1B4_hc && ((dR0 <= SQ255(6.0) && dL1 <= SQ255(6.0))
+                                      || (wLL && dR0 <= SQ255(6.0)) || (wRR && dL1 <= SQ255(6.0)));
+        bool hitA_ex = false, hitB_ex = false;
+        if (p1A4_ex)
+        {
+          bool lM = eq(q0L, r00) && distSqY(q1L, r00) >= SQ255(14.0);
+          bool rM = eq(q1R, r00) && distSqY(q0R, r00) >= SQ255(14.0);
+          bool lW = !lM && wLL && min(distSqY(q0L, r00), min(distSqY(q0L, r01), distSqY(q0L, r10))) >= SQ255(18.0);
+          bool rW = !rM && wRR && min(distSqY(q0R, r00), min(distSqY(q0R, r01), distSqY(q0R, r10))) >= SQ255(18.0);
+          hitA_ex = (lM && rM) || (lM && rW) || (rM && lW);
+        }
+        if (p1B4_ex)
+        {
+          bool lM = eq(q1L, r01) && distSqY(q0L, r01) >= SQ255(14.0);
+          bool rM = eq(q0R, r01) && distSqY(q1R, r01) >= SQ255(14.0);
+          bool lW = !lM && wLL && min(distSqY(q0L, r01), min(distSqY(q0L, r00), distSqY(q0L, r11))) >= SQ255(18.0);
+          bool rW = !rM && wRR && min(distSqY(q0R, r01), min(distSqY(q0R, r00), distSqY(q0R, r11))) >= SQ255(18.0);
+          hitB_ex = (lM && rM) || (lM && rW) || (rM && lW);
+        }
+        if (hitA || hitB || hitA_ex || hitB_ex)
+        {
+          // Confirm 4-column lateral 2D mesh/wall coherence (rejects organic 2-col foliage like sf2_flowers)
+          vec2 perp = vec2(axis.y, axis.x);
+          vec2 pO0L = -axis - perp, pO0R = 2.0 * axis - perp;
+          vec2 pO1L = -axis + 2.0 * perp, pO1R = 2.0 * axis + 2.0 * perp;
+          vec3 o0m1 = PY(pO0L.x, pO0L.y), o02 = PY(pO0R.x, pO0R.y);
+          vec3 o1m1 = PY(pO1L.x, pO1L.y), o12 = PY(pO1R.x, pO1R.y);
+          if (hitA)
+          {
+            bool o0m4 = oA0m && distSqY(o0m1, r00) <= SQ255(36.0) && distSqY(o02, r00) >= SQ255(14.0);
+            bool o0w4 = !oA0m && eq(o0m1, o00) && eq(o02, o00);
+            bool o1m4 = oA1m && distSqY(o12, r11) <= SQ255(36.0) && distSqY(o1m1, r11) >= SQ255(14.0);
+            bool o1w4 = !oA1m && eq(o1m1, o10) && eq(o12, o10);
+            if ((o0m4 || o0w4) && (o1m4 || o1w4) && (o0m4 || o1m4)) return true;
+          }
+          if (hitB)
+          {
+            bool o0m4 = oB0m && distSqY(o02, r01) <= SQ255(36.0) && distSqY(o0m1, r01) >= SQ255(14.0);
+            bool o0w4 = !oB0m && eq(o0m1, o00) && eq(o02, o00);
+            bool o1m4 = oB1m && distSqY(o1m1, r10) <= SQ255(36.0) && distSqY(o12, r10) >= SQ255(14.0);
+            bool o1w4 = !oB1m && eq(o1m1, o10) && eq(o12, o10);
+            if ((o0m4 || o0w4) && (o1m4 || o1w4) && (o0m4 || o1m4)) return true;
+          }
+          if (hitA_ex)
+          {
+            bool o0m4 = oA0e && eq(o0m1, r00) && distSqY(o02, r00) >= SQ255(14.0);
+            bool o0w4 = !oA0e && eq(o0m1, o00) && eq(o02, o00);
+            bool o1m4 = oA1e && eq(o12, r00) && distSqY(o1m1, r00) >= SQ255(14.0);
+            bool o1w4 = !oA1e && eq(o1m1, o10) && eq(o12, o10);
+            if ((o0m4 || o0w4) && (o1m4 || o1w4) && (o0m4 || o1m4)) return true;
+          }
+          if (hitB_ex)
+          {
+            bool o0m4 = oB0e && eq(o02, r01) && distSqY(o0m1, r01) >= SQ255(14.0);
+            bool o0w4 = !oB0e && eq(o0m1, o00) && eq(o02, o00);
+            bool o1m4 = oB1e && eq(o1m1, r01) && distSqY(o12, r01) >= SQ255(14.0);
+            bool o1w4 = !oB1e && eq(o1m1, o10) && eq(o12, o10);
+            if ((o0m4 || o0w4) && (o1m4 || o1w4) && (o0m4 || o1m4)) return true;
+          }
+        }
+      }
+    }
   }
   // Wall immediately at -1 (eq(r0m1, r1m1)) or +2 (eq(r02, r12)): require 5 confirmed period-2 columns to the other side
-  if (okR && eq(r0m1, r1m1) && min(c0L, c1L) >= SQ255(14.0))
+  if (okR && !okL && eq(r0m1, r1m1) && min(c0L, c1L) >= SQ255(14.0))
   {
     float c0 = min(d0, c0R), c1 = min(d1, c1R);
-    vec3 q0R = PY(p0R.x, p0R.y), q1R = PY(p1R.x, p1R.y);
-    float c0RR = distSqY(r02, q0R), c1RR = distSqY(r12, q1R);
+    if (!haveQR) { q0R = PY(p0R.x, p0R.y); q1R = PY(p1R.x, p1R.y); c0RR = distSqY(r02, q0R); c1RR = distSqY(r12, q1R); }
     if (min(c0RR, c1RR) < SQ255(14.0)) return false;
     if (distSqY(r01, q0R) > min(SQ255(18.0), 0.36 * min(c0, c0RR))) return false;
     if (distSqY(r11, q1R) > min(SQ255(18.0), 0.36 * min(c1, c1RR))) return false;
@@ -583,11 +739,10 @@ bool chkStrip1DDir46(vec2 coord, vec3 r0m1, vec3 r00, vec3 r01, vec3 r02,
     return distSqY(r02, q0R2) <= min(SQ255(18.0), 0.36 * min(min(c0, c0RR), c0R2))
         && distSqY(r12, q1R2) <= min(SQ255(18.0), 0.36 * min(min(c1, c1RR), c1R2));
   }
-  if (okL && eq(r02, r12) && min(c0R, c1R) >= SQ255(14.0))
+  if (okL && !okR && eq(r02, r12) && min(c0R, c1R) >= SQ255(14.0))
   {
     float c0 = min(d0, c0L), c1 = min(d1, c1L);
-    vec3 q0L = PY(p0L.x, p0L.y), q1L = PY(p1L.x, p1L.y);
-    float c0LL = distSqY(q0L, r0m1), c1LL = distSqY(q1L, r1m1);
+    if (!haveQL) { q0L = PY(p0L.x, p0L.y); q1L = PY(p1L.x, p1L.y); c0LL = distSqY(q0L, r0m1); c1LL = distSqY(q1L, r1m1); }
     if (min(c0LL, c1LL) < SQ255(14.0)) return false;
     if (distSqY(q0L, r00) > min(SQ255(18.0), 0.36 * min(c0, c0LL))) return false;
     if (distSqY(q1L, r10) > min(SQ255(18.0), 0.36 * min(c1, c1LL))) return false;
@@ -608,8 +763,7 @@ bool chkStrip1D46(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 
     if (dJK >= SQ255(14.0) && max(dFG, dJK) >= SQ255(20.0))
     {
       vec3 v0 = kf - kg, v1 = kj - kk;
-      float dp = dot(v0, v1);
-      if (dp < 0.0 && dp * dp > 0.35 * dFG * dJK
+      if (antiPhase1D(v0, v1, dFG, dJK)
           && chkStrip1DDir46(coord, ke, kf, kg, kh, ki, kj, kk, kl, kb, kc, kn, ko, v0, v1, dFG, dJK,
                              vec2(-2.0, 0.0), vec2(3.0, 0.0), vec2(-2.0, 1.0), vec2(3.0, 1.0), vec2(1.0, 0.0)))
         return true;
@@ -621,8 +775,7 @@ bool chkStrip1D46(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 
     if (dGK >= SQ255(14.0) && max(dFJ, dGK) >= SQ255(20.0))
     {
       vec3 v0 = kf - kj, v1 = kg - kk;
-      float dp = dot(v0, v1);
-      if (dp < 0.0 && dp * dp > 0.35 * dFJ * dGK
+      if (antiPhase1D(v0, v1, dFJ, dGK)
           && chkStrip1DDir46(coord, kb, kf, kj, kn, kc, kg, kk, ko, ke, ki, kh, kl, v0, v1, dFJ, dGK,
                              vec2(0.0, -2.0), vec2(0.0, 3.0), vec2(1.0, -2.0), vec2(1.0, 3.0), vec2(0.0, 1.0)))
         return true;
@@ -630,63 +783,182 @@ bool chkStrip1D46(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 
   }
   return false;
 }
-// Shaded 1D period-2 anti-phase checker strip (6x2, 5x2 wall-capped, or 4x2 double-wall-capped) bordering a 4px exact solid wall.
+// Shaded 1D period-2 anti-phase checker strip (6x2, 5x2 wall-capped, or 1-parity smooth) bordering a 4px exact solid wall.
 bool chkEdgeStrip1D46(vec2 coord, vec3 w, vec3 r0m1, vec3 r00, vec3 r01, vec3 r02,
                       vec3 r10, vec3 r11, vec2 p0L, vec2 p0R, vec2 p1L, vec2 p1R, vec2 axis, float d0)
 {
   float d1 = distSqY(r10, r11);
   if (d1 < SQ255(14.0) || max(d0, d1) < SQ255(20.0)) return false;
-  vec3 v0 = r00 - r01, v1 = r10 - r11;
-  float dp = dot(v0, v1);
-  if (dp >= 0.0 || dp * dp <= 0.35 * d0 * d1) return false;
+  if (!antiPhase1D(r00 - r01, r10 - r11, d0, d1)) return false;
   float c0L = distSqY(r0m1, r00), c0R = distSqY(r01, r02);
-  bool ok0L = c0L >= SQ255(14.0) && distSqY(r0m1, r01) <= min(SQ255(18.0), 0.36 * min(d0, c0L));
-  bool ok0R = c0R >= SQ255(14.0) && distSqY(r00, r02)  <= min(SQ255(18.0), 0.36 * min(d0, c0R));
-  if (!ok0L && !ok0R) return false;
+  float d0O = distSqY(r0m1, r01), d0E = distSqY(r00, r02);
+  bool ok0L = c0L >= SQ255(14.0) && d0O <= min(SQ255(18.0), 0.36 * min(d0, c0L));
+  bool ok0R = c0R >= SQ255(14.0) && d0E <= min(SQ255(18.0), 0.36 * min(d0, c0R));
+  bool c4ok = min(c0L, c0R) >= SQ255(14.0);
+  bool mA4 = c4ok && d0E <= SQ255(6.0) && d0O <= SQ255(32.0);
+  bool mB4 = c4ok && d0O <= SQ255(6.0) && d0E <= SQ255(32.0);
+  if (!ok0L && !ok0R && !mA4 && !mB4) return false;
+  bool p1A4 = false, p1B4 = false;
+  if (mA4 || mB4)
+  {
+    bool wDist4 = min(min(distSqY(w, r0m1), distSqY(w, r00)), min(distSqY(w, r01), distSqY(w, r02))) >= SQ255(18.0);
+    if (wDist4)
+    {
+      p1A4 = mA4 && distSqY(r00, r11) <= SQ255(36.0);
+      p1B4 = mB4 && distSqY(r01, r10) <= SQ255(36.0);
+    }
+  }
+  if (!ok0L && !ok0R && !p1A4 && !p1B4) return false;
+  bool haveR1 = false, haveQ0 = false;
+  vec3 r1m1 = vec3(0.0), r12 = vec3(0.0), q0L = vec3(0.0), q0R = vec3(0.0);
   if (ok0L && ok0R)
   {
     float c0 = min(d0, min(c0L, c0R));
-    vec3 r1m1 = PY(p1L.x, p1L.y), r12 = PY(p1R.x, p1R.y);
+    r1m1 = PY(p1L.x, p1L.y); r12 = PY(p1R.x, p1R.y); haveR1 = true;
     float c1 = min(d1, min(distSqY(r1m1, r10), distSqY(r11, r12)));
-    if (min(c0, c1) < SQ255(14.0) || max(c0, c1) < SQ255(20.0)) return false;
-    if (max(distSqY(r1m1, r11), distSqY(r10, r12)) > min(SQ255(18.0), 0.36 * c1)) return false;
-    vec3 q0L = PY(p0L.x, p0L.y), q0R = PY(p0R.x, p0R.y);
-    float c0LL = distSqY(q0L, r0m1), c0RR = distSqY(r02, q0R);
-    bool okL = c0LL >= SQ255(14.0) && distSqY(q0L, r00) <= min(SQ255(18.0), 0.36 * min(c0, c0LL));
-    bool okR = c0RR >= SQ255(14.0) && distSqY(r01, q0R) <= min(SQ255(18.0), 0.36 * min(c0, c0RR));
-    if (okL && okR) return true;
-    bool wL = !okL && c0LL >= SQ255(14.0) && (eq(q0L, w) || eq(q0L, PY(p1L.x - axis.x, p1L.y - axis.y)));
-    bool wR = !okR && c0RR >= SQ255(14.0) && (eq(q0R, w) || eq(q0R, PY(p1R.x + axis.x, p1R.y + axis.y)));
-    return (okR && wL) || (okL && wR) || (wL && wR);
+    if (min(c0, c1) >= SQ255(14.0) && max(c0, c1) >= SQ255(20.0)
+        && max(distSqY(r1m1, r11), distSqY(r10, r12)) <= min(SQ255(18.0), 0.36 * c1))
+    {
+      q0L = PY(p0L.x, p0L.y); q0R = PY(p0R.x, p0R.y); haveQ0 = true;
+      float c0LL = distSqY(q0L, r0m1), c0RR = distSqY(r02, q0R);
+      bool okL = c0LL >= SQ255(14.0) && distSqY(q0L, r00) <= min(SQ255(18.0), 0.36 * min(c0, c0LL));
+      bool okR = c0RR >= SQ255(14.0) && distSqY(r01, q0R) <= min(SQ255(18.0), 0.36 * min(c0, c0RR));
+      if (okL && okR) return true;
+      bool wL = !okL && c0LL >= SQ255(14.0) && (eq(q0L, w) || eq(q0L, PY(p1L.x - axis.x, p1L.y - axis.y)));
+      bool wR = !okR && c0RR >= SQ255(14.0) && (eq(q0R, w) || eq(q0R, PY(p1R.x + axis.x, p1R.y + axis.y)));
+      if ((okR && wL) || (okL && wR) || (wL && wR)) return true;
+    }
+  }
+  if (p1A4 || p1B4)
+  {
+    if (!haveR1) { r1m1 = PY(p1L.x, p1L.y); r12 = PY(p1R.x, p1R.y); }
+    if (min(distSqY(r1m1, r10), distSqY(r11, r12)) >= SQ255(14.0))
+    {
+      float d1O = distSqY(r1m1, r11), d1E = distSqY(r10, r12);
+      bool okA1 = p1A4 && d1O <= SQ255(6.0) && d1E <= SQ255(32.0);
+      bool okB1 = p1B4 && d1E <= SQ255(6.0) && d1O <= SQ255(32.0);
+      if (okA1 || okB1)
+      {
+        if (!haveQ0) { q0L = PY(p0L.x, p0L.y); q0R = PY(p0R.x, p0R.y); }
+        if (min(distSqY(w, q0L), distSqY(w, q0R)) >= SQ255(18.0)
+            && min(distSqY(q0L, r0m1), distSqY(r02, q0R)) >= SQ255(14.0))
+        {
+          float dL0 = distSqY(q0L, r00), dR0 = distSqY(r01, q0R);
+          if (okA1 && dL0 <= SQ255(6.0) && dR0 <= SQ255(32.0)) return true;
+          if (okB1 && dR0 <= SQ255(6.0) && dL0 <= SQ255(32.0)) return true;
+        }
+      }
+    }
   }
   // Inner frame corner: perpendicular solid wall immediately at -1 or +2 with 5 period-2 columns to the other side
-  if (ok0R && c0L >= SQ255(14.0))
+  if (ok0R && !ok0L && c0L >= SQ255(14.0))
   {
-    vec3 r1m1 = PY(p1L.x, p1L.y);
+    if (!haveR1) r1m1 = PY(p1L.x, p1L.y);
     if (!eq(r0m1, r1m1)) return false;
-    vec3 r12 = PY(p1R.x, p1R.y);
+    if (!haveR1) r12 = PY(p1R.x, p1R.y);
     float c1R = distSqY(r11, r12);
     if (c1R < SQ255(14.0) || distSqY(r10, r12) > min(SQ255(18.0), 0.36 * min(d1, c1R))) return false;
-    vec3 q0R = PY(p0R.x, p0R.y), q0R2 = PY(p0R.x + axis.x, p0R.y + axis.y);
+    if (!haveQ0) q0R = PY(p0R.x, p0R.y);
+    vec3 q0R2 = PY(p0R.x + axis.x, p0R.y + axis.y);
     float c0 = min(d0, c0R), c0RR = distSqY(r02, q0R), c0R2 = distSqY(q0R, q0R2);
     if (min(c0RR, c0R2) < SQ255(14.0)) return false;
     return distSqY(r01, q0R)  <= min(SQ255(18.0), 0.36 * min(c0, c0RR))
         && distSqY(r02, q0R2) <= min(SQ255(18.0), 0.36 * min(min(c0, c0RR), c0R2));
   }
-  if (ok0L && c0R >= SQ255(14.0))
+  if (ok0L && !ok0R && c0R >= SQ255(14.0))
   {
-    vec3 r12 = PY(p1R.x, p1R.y);
+    if (!haveR1) r12 = PY(p1R.x, p1R.y);
     if (!eq(r02, r12)) return false;
-    vec3 r1m1 = PY(p1L.x, p1L.y);
+    if (!haveR1) r1m1 = PY(p1L.x, p1L.y);
     float c1L = distSqY(r1m1, r10);
     if (c1L < SQ255(14.0) || distSqY(r1m1, r11) > min(SQ255(18.0), 0.36 * min(d1, c1L))) return false;
-    vec3 q0L = PY(p0L.x, p0L.y), q0L2 = PY(p0L.x - axis.x, p0L.y - axis.y);
+    if (!haveQ0) q0L = PY(p0L.x, p0L.y);
+    vec3 q0L2 = PY(p0L.x - axis.x, p0L.y - axis.y);
     float c0 = min(d0, c0L), c0LL = distSqY(q0L, r0m1), c0L2 = distSqY(q0L2, q0L);
     if (min(c0LL, c0L2) < SQ255(14.0)) return false;
     return distSqY(q0L, r00)   <= min(SQ255(18.0), 0.36 * min(c0, c0LL))
         && distSqY(q0L2, r0m1) <= min(SQ255(18.0), 0.36 * min(min(c0, c0LL), c0L2));
   }
   return false;
+}
+// Shaded 1D period-2 anti-phase checker strip (5x2) terminating perpendicularly against a 4px wall or 3px framed box corner.
+bool chkEdgePerp1D46(vec2 coord, vec3 r00, vec3 r01, vec3 r10, vec3 r11,
+                     vec3 o00, vec3 o10, vec2 p01, vec2 p11, vec2 po01, vec2 po11, vec2 axis)
+{
+  float d0 = distSqY(r00, r01), d1 = distSqY(r10, r11);
+  if (min(d0, d1) < SQ255(14.0) || max(d0, d1) < SQ255(20.0)) return false;
+  vec3 v0 = r00 - r01, v1 = r10 - r11;
+  if (!antiPhase1D(v0, v1, d0, d1)) return false;
+  vec3 o01 = PY(po01.x, po01.y), o11 = PY(po11.x, po11.y);
+  if (chkInPhase46(o00, o01, v0, d0) || chkInPhase46(o10, o11, v1, d1)) return false;
+  // Reject toothed/chevron edges attached to a same-color solid region (e.g. Wonder Boy III white/green grass)
+  if ((eq(o00, o01) && (eq(o00, r00) || eq(o00, r01)))
+   || (eq(o10, o11) && (eq(o10, r10) || eq(o10, r11))))
+    return false;
+  vec3 r02 = PY(p01.x + axis.x, p01.y + axis.y), r12 = PY(p11.x + axis.x, p11.y + axis.y);
+  float c01 = distSqY(r01, r02), c11 = distSqY(r11, r12);
+  if (min(c01, c11) < SQ255(14.0)) return false;
+  float d0_02 = distSqY(r00, r02), d1_02 = distSqY(r10, r12);
+  if (d0_02 > min(SQ255(18.0), 0.36 * min(d0, c01))) return false;
+  if (d1_02 > min(SQ255(18.0), 0.36 * min(d1, c11))) return false;
+  vec3 r03 = PY(p01.x + 2.0 * axis.x, p01.y + 2.0 * axis.y), r13 = PY(p11.x + 2.0 * axis.x, p11.y + 2.0 * axis.y);
+  float c02 = distSqY(r02, r03), c12 = distSqY(r12, r13);
+  if (min(c02, c12) < SQ255(14.0)) return false;
+  float m0 = min(min(d0, c01), c02), m1 = min(min(d1, c11), c12);
+  float d0_13 = distSqY(r01, r03), d1_13 = distSqY(r11, r13);
+  if (d0_13 > min(SQ255(18.0), 0.36 * m0) || d1_13 > min(SQ255(18.0), 0.36 * m1)) return false;
+  vec3 r04 = PY(p01.x + 3.0 * axis.x, p01.y + 3.0 * axis.y), r14 = PY(p11.x + 3.0 * axis.x, p11.y + 3.0 * axis.y);
+  float c03 = distSqY(r03, r04), c13 = distSqY(r13, r14);
+  if (min(c03, c13) < SQ255(14.0)) return false;
+  m0 = min(m0, c03); m1 = min(m1, c13);
+  return max(d0_02, max(distSqY(r02, r04), d0_13)) <= min(SQ255(18.0), 0.36 * m0)
+      && max(d1_02, max(distSqY(r12, r14), d1_13)) <= min(SQ255(18.0), 0.36 * m1);
+}
+// 3-wall inner frame corner opening into a 5x2 shaded 1D checker strip (6px wall along strip, 4px wall perpendicular).
+bool chkCornerStrip1DDir46(vec2 coord, vec3 W, vec3 r00, vec3 r01, vec2 p00, vec2 axis, vec2 perp)
+{
+  if (eq(r00, W) || eq(r01, W)) return false;
+  float d0 = distSqY(r00, r01);
+  if (d0 < SQ255(14.0)) return false;
+  vec2 wP = p00 - axis + 2.0 * perp;
+  if (!eq(PY(wP.x, wP.y), W)) return false;
+  vec2 wA2 = p00 - perp + 2.0 * axis, wA3 = wA2 + axis, wA4 = wA3 + axis;
+  if (!eq(PY(wA2.x, wA2.y), W) || !eq(PY(wA3.x, wA3.y), W) || !eq(PY(wA4.x, wA4.y), W)) return false;
+  vec3 r10 = PY(p00.x + perp.x, p00.y + perp.y);
+  vec3 r11 = PY(p00.x + perp.x + axis.x, p00.y + perp.y + axis.y);
+  float d1 = distSqY(r10, r11);
+  if (d1 < SQ255(14.0) || max(d0, d1) < SQ255(20.0)) return false;
+  if (!antiPhase1D(r00 - r01, r10 - r11, d0, d1)) return false;
+  vec3 r02 = PY(p00.x + 2.0 * axis.x, p00.y + 2.0 * axis.y);
+  if (eq(r02, W)) return false;
+  vec3 r12 = PY(p00.x + perp.x + 2.0 * axis.x, p00.y + perp.y + 2.0 * axis.y);
+  float c01 = distSqY(r01, r02), c11 = distSqY(r11, r12);
+  if (min(c01, c11) < SQ255(14.0)) return false;
+  float d0_02 = distSqY(r00, r02), d1_02 = distSqY(r10, r12);
+  if (d0_02 > min(SQ255(18.0), 0.36 * min(d0, c01)) || d1_02 > min(SQ255(18.0), 0.36 * min(d1, c11))) return false;
+  vec3 r03 = PY(p00.x + 3.0 * axis.x, p00.y + 3.0 * axis.y);
+  if (eq(r03, W)) return false;
+  vec3 r13 = PY(p00.x + perp.x + 3.0 * axis.x, p00.y + perp.y + 3.0 * axis.y);
+  float c02 = distSqY(r02, r03), c12 = distSqY(r12, r13);
+  if (min(c02, c12) < SQ255(14.0)) return false;
+  float m0 = min(min(d0, c01), c02), m1 = min(min(d1, c11), c12);
+  float d0_13 = distSqY(r01, r03), d1_13 = distSqY(r11, r13);
+  if (d0_13 > min(SQ255(18.0), 0.36 * m0) || d1_13 > min(SQ255(18.0), 0.36 * m1)) return false;
+  vec3 r04 = PY(p00.x + 4.0 * axis.x, p00.y + 4.0 * axis.y);
+  if (eq(r04, W)) return false;
+  vec3 r14 = PY(p00.x + perp.x + 4.0 * axis.x, p00.y + perp.y + 4.0 * axis.y);
+  float c03 = distSqY(r03, r04), c13 = distSqY(r13, r14);
+  if (min(c03, c13) < SQ255(14.0)) return false;
+  m0 = min(m0, c03); m1 = min(m1, c13);
+  return max(d0_02, max(distSqY(r02, r04), d0_13)) <= min(SQ255(18.0), 0.36 * m0)
+      && max(d1_02, max(distSqY(r12, r14), d1_13)) <= min(SQ255(18.0), 0.36 * m1);
+}
+bool chkCornerStrip1D46(vec2 coord, vec3 W, vec3 O, vec3 mH, vec3 mV, vec3 wH, vec3 wV, float sx, float sy, float dx, float dy)
+{
+  if (!eq(wH, W) || !eq(wV, W)) return false;
+  vec2 p00 = vec2(sx, sy);
+  return chkCornerStrip1DDir46(coord, W, O, mH, p00, vec2(dx, 0.0), vec2(0.0, dy))
+      || chkCornerStrip1DDir46(coord, W, O, mV, p00, vec2(0.0, dy), vec2(dx, 0.0));
 }
 // Helper for 2x4 shaded or 3-row 1-parity 50% mesh checker strip beside an exact 1x4 solid wall (in-register checks first).
 bool chkEdgeSoft2x4(vec2 coord, vec3 a0, vec3 b0, vec3 a1, vec3 b1, vec3 a2, vec3 b2, vec2 oA, vec2 oB, vec2 p3A, vec2 p3B, vec3 w,
@@ -829,13 +1101,23 @@ bool checkerEdge46(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3
                           eqGK ? vec2(-2.0,  0.0) : vec2(3.0,  0.0), eqGK ? vec2(-2.0, 1.0) : vec2(3.0, 1.0),
                           dC12Sq, dA, dB))
         return true;
-      if (eqWA && eqWB && !(eqFG || eqJK) && dC12Sq >= SQ255(14.0)
-          && chkEdgeStrip1D46(coord, w, eqGK ? kb : kc, c1, c2, eqGK ? kn : ko,
-                              eqGK ? ke : kh, eqGK ? ki : kl,
-                              eqGK ? vec2(0.0, -2.0) : vec2(1.0, -2.0), eqGK ? vec2(0.0, 3.0) : vec2(1.0, 3.0),
-                              eqGK ? vec2(-1.0, -1.0) : vec2(2.0, -1.0), eqGK ? vec2(-1.0, 2.0) : vec2(2.0, 2.0),
-                              vec2(0.0, 1.0), dC12Sq))
-        return true;
+      if (!(eqFG || eqJK))
+      {
+        if (eqWA && eqWB && dC12Sq >= SQ255(14.0)
+            && chkEdgeStrip1D46(coord, w, eqGK ? kb : kc, c1, c2, eqGK ? kn : ko,
+                                eqGK ? ke : kh, eqGK ? ki : kl,
+                                eqGK ? vec2(0.0, -2.0) : vec2(1.0, -2.0), eqGK ? vec2(0.0, 3.0) : vec2(1.0, 3.0),
+                                eqGK ? vec2(-1.0, -1.0) : vec2(2.0, -1.0), eqGK ? vec2(-1.0, 2.0) : vec2(2.0, 2.0),
+                                vec2(0.0, 1.0), dC12Sq))
+          return true;
+        if (((eqWA && eqWB) || (eqWA && eq(kn, ko)) || (eqWB && eq(kb, kc)))
+            && chkEdgePerp1D46(coord, c1, eqGK ? ke : kh, c2, eqGK ? ki : kl,
+                               eqGK ? kb : kc, eqGK ? kn : ko,
+                               eqGK ? vec2(-1.0, 0.0) : vec2(2.0, 0.0), eqGK ? vec2(-1.0, 1.0) : vec2(2.0, 1.0),
+                               eqGK ? vec2(-1.0, -1.0) : vec2(2.0, -1.0), eqGK ? vec2(-1.0, 2.0) : vec2(2.0, 2.0),
+                               eqGK ? vec2(-1.0, 0.0) : vec2(1.0, 0.0)))
+          return true;
+      }
     }
   }
   if (eqJK != eqFG)
@@ -854,21 +1136,35 @@ bool checkerEdge46(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3
                           eqJK ? vec2( 0.0, -2.0) : vec2( 0.0, 3.0), eqJK ? vec2(1.0, -2.0) : vec2(1.0, 3.0),
                           dC12Sq, dA, dB))
         return true;
-      if (eqWA && eqWB && !(eqFJ || eqGK) && dC12Sq >= SQ255(14.0)
-          && chkEdgeStrip1D46(coord, w, eqJK ? ke : ki, c1, c2, eqJK ? kh : kl,
-                              eqJK ? kb : kn, eqJK ? kc : ko,
-                              eqJK ? vec2(-2.0, 0.0) : vec2(-2.0, 1.0), eqJK ? vec2(3.0, 0.0) : vec2(3.0, 1.0),
-                              eqJK ? vec2(-1.0, -1.0) : vec2(-1.0, 2.0), eqJK ? vec2(2.0, -1.0) : vec2(2.0, 2.0),
-                              vec2(1.0, 0.0), dC12Sq))
-        return true;
+      if (!(eqFJ || eqGK))
+      {
+        if (eqWA && eqWB && dC12Sq >= SQ255(14.0)
+            && chkEdgeStrip1D46(coord, w, eqJK ? ke : ki, c1, c2, eqJK ? kh : kl,
+                                eqJK ? kb : kn, eqJK ? kc : ko,
+                                eqJK ? vec2(-2.0, 0.0) : vec2(-2.0, 1.0), eqJK ? vec2(3.0, 0.0) : vec2(3.0, 1.0),
+                                eqJK ? vec2(-1.0, -1.0) : vec2(-1.0, 2.0), eqJK ? vec2(2.0, -1.0) : vec2(2.0, 2.0),
+                                vec2(1.0, 0.0), dC12Sq))
+          return true;
+        if (((eqWA && eqWB) || (eqWA && eq(kh, kl)) || (eqWB && eq(ke, ki)))
+            && chkEdgePerp1D46(coord, c1, eqJK ? kb : kn, c2, eqJK ? kc : ko,
+                               eqJK ? ke : ki, eqJK ? kh : kl,
+                               eqJK ? vec2(0.0, -1.0) : vec2(0.0, 2.0), eqJK ? vec2(1.0, -1.0) : vec2(1.0, 2.0),
+                               eqJK ? vec2(-1.0, -1.0) : vec2(-1.0, 2.0), eqJK ? vec2(2.0, -1.0) : vec2(2.0, 2.0),
+                               eqJK ? vec2(0.0, -1.0) : vec2(0.0, 1.0)))
+          return true;
+      }
     }
   }
   if (eqGK != eqFJ && eqJK != eqFG)
   {
-    if (eqFG && eqFJ && chkCornerMesh46(coord, kf, dFkSq, kl, ko, kh, kn, 1.0, 1.0,  1.0,  1.0)) return true;
-    if (eqFG && eqGK && chkCornerMesh46(coord, kg, dJgSq, ki, kn, ke, ko, 0.0, 1.0, -1.0,  1.0)) return true;
-    if (eqFJ && eqJK && chkCornerMesh46(coord, kj, dJgSq, kh, kc, kl, kb, 1.0, 0.0,  1.0, -1.0)) return true;
-    if (eqGK && eqJK && chkCornerMesh46(coord, kk, dFkSq, ke, kb, ki, kc, 0.0, 0.0, -1.0, -1.0)) return true;
+    if (eqFG && eqFJ && (chkCornerMesh46(coord, kf, dFkSq, kl, ko, kh, kn, 1.0, 1.0,  1.0,  1.0)
+                      || chkCornerStrip1D46(coord, kf, kk, kl, ko, kh, kn, 1.0, 1.0,  1.0,  1.0))) return true;
+    if (eqFG && eqGK && (chkCornerMesh46(coord, kg, dJgSq, ki, kn, ke, ko, 0.0, 1.0, -1.0,  1.0)
+                      || chkCornerStrip1D46(coord, kg, kj, ki, kn, ke, ko, 0.0, 1.0, -1.0,  1.0))) return true;
+    if (eqFJ && eqJK && (chkCornerMesh46(coord, kj, dJgSq, kh, kc, kl, kb, 1.0, 0.0,  1.0, -1.0)
+                      || chkCornerStrip1D46(coord, kj, kg, kh, kc, kl, kb, 1.0, 0.0,  1.0, -1.0))) return true;
+    if (eqGK && eqJK && (chkCornerMesh46(coord, kk, dFkSq, ke, kb, ki, kc, 0.0, 0.0, -1.0, -1.0)
+                      || chkCornerStrip1D46(coord, kk, kf, ke, kb, ki, kc, 0.0, 0.0, -1.0, -1.0))) return true;
   }
   return false;
 }

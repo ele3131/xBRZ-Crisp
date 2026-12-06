@@ -395,14 +395,15 @@
 //     a 2x6 axial checker strip bounded laterally by axis-aligned walls (including where one wall transitions
 //     to a foreign third color, or >= 4px wide along a full 6-pixel pure mesh axis), is not cut—except where a
 //     distinct 1-pixel 45-degree diagonal stroke crosses through the 50% mesh, so diagonal dividers stay smooth.
-//     Likewise a 1x4 solid wall immediately adjacent to a confirmed 2x4 exact/shaded, 3-row 50% mesh, or
-//     1D shaded periodic anti-phase checker strip (period-2 within each row/column and anti-phase between
-//     adjacent rows/columns across 6 columns, or 5/4 wall-capped columns, rejecting in-phase text stems and
-//     3-color zig-zag waves), including against a perpendicular corner wall or at a 3-wall inner corner opening
-//     into a 3x3 alternating mesh (with any non-mesh wall distinct from the adjacent non-mesh pixels), keeps its
-//     squares, so checker dithering, gradient-shaded checker strips, and 50% HUD mesh overlays stay square right
-//     up to their borders and corners without affecting 1-pixel dotted lines, compact glyphs, sawtooth edges, or
-//     diagonal strokes.
+//     Likewise a 1x4 solid wall (or 3px framed box corner) immediately adjacent (parallel or perpendicular)
+//     to a confirmed 2x4 exact/shaded, 3-row 50% mesh, or 1D shaded periodic anti-phase checker strip
+//     (period-2 within each row/column or 1-parity shaded/exact 2D-coherent 50% mesh, with chromatic
+//     anti-phase fallback when a luma gradient crosses the background, across 6 columns or 5/4 wall-capped
+//     columns, rejecting in-phase text stems and toothed/zig-zag borders), including at a 3-wall inner frame
+//     corner opening into a 3x3 alternating mesh or 5x2 shaded 1D strip (with walls distinct from adjacent
+//     non-mesh pixels), keeps its squares, so checker dithering, gradient-shaded/translucent HUD meshes, and
+//     50% overlays stay square right up to their borders and corners without affecting 1-pixel dotted lines,
+//     compact glyphs, sawtooth/chevron edges, organic foliage, or diagonal strokes.
 // 47. (Removed in v4.0 — pruned low-impact micro-rule.)
 // 48. One slope beside a lone shade: where E's corner is cut by a shallow or steep line whose long side runs
 //     along the edge E shares with the neighbor A whose color it takes, and A's corner at the other end of
