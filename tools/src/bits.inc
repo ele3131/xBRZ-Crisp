@@ -35,12 +35,14 @@ vec4 stripResolve(vec4 w)
 {
 #if __VERSION__ >= 300
   uvec4 u = uvec4(w + 0.5);
+  if (all(equal(u & uvec4(160u), uvec4(0u)))) return w;
   uvec4 live = uvec4(notEqual(u & uvec4(3u), uvec4(0u)));
   uvec4 noSlope = uvec4(equal(u & uvec4(80u), uvec4(0u)));
   uvec4 blk21 = uvec4(equal(u & uvec4(160u), uvec4(160u)));
   uvec4 mask = (noSlope | blk21) * uvec4(160u);
   return vec4((u & ~mask) * live);
 #else
+  if (all(lessThan(w, vec4(31.5)))) return w;
   vec4 live = cut4(w);
   vec4 sh = FLAG(w, BIT_SHALLOW), st = FLAG(w, BIT_STEEP);
   vec4 noSlope = (1.0 - sh) * (1.0 - st);

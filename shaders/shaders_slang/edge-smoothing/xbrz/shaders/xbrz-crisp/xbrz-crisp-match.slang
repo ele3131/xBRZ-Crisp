@@ -145,12 +145,14 @@ vec4 stripResolve(vec4 w)
 {
 #if __VERSION__ >= 300
   uvec4 u = uvec4(w + 0.5);
+  if (all(equal(u & uvec4(160u), uvec4(0u)))) return w;
   uvec4 live = uvec4(notEqual(u & uvec4(3u), uvec4(0u)));
   uvec4 noSlope = uvec4(equal(u & uvec4(80u), uvec4(0u)));
   uvec4 blk21 = uvec4(equal(u & uvec4(160u), uvec4(160u)));
   uvec4 mask = (noSlope | blk21) * uvec4(160u);
   return vec4((u & ~mask) * live);
 #else
+  if (all(lessThan(w, vec4(31.5)))) return w;
   vec4 live = cut4(w);
   vec4 sh = FLAG(w, BIT_SHALLOW), st = FLAG(w, BIT_STEEP);
   vec4 noSlope = (1.0 - sh) * (1.0 - st);
@@ -1828,14 +1830,6 @@ vec4 tagArc45Chord(vec4 res, vec4 samePair, TagXY txy)
 {
   vec4 c45 = cut4(res) * rIsLine45(res);
   if (dot(c45 * samePair, vec4(1.0)) <= 0.5) return res;
-  if (!txy.ok)
-  {
-    ensureCardInfo();
-    txy.wX = cardOppH(gIB, gID, gIF, gIH);
-    txy.wY = cardOppV(gIB, gID, gIF, gIH);
-    txy.lX = cut4(txy.wX) * rIsLine45(txy.wX);
-    txy.lY = cut4(txy.wY) * rIsLine45(txy.wY);
-  }
   vec4 shX = isShLine(txy.wX), stY = isStLine(txy.wY);
   vec4 wXr = rotCW(txy.wY), wYr = rotCCW(txy.wX);
   vec4 contX = txy.lX * (1.0 - cut4(wXr) * FLAG(wXr, BIT_LINE));
@@ -1897,25 +1891,15 @@ void main()
     FRAG_OUT = vec4(0.0);
     return;
   }
-  vec4 resRaw = floor(rawRes * 255.0 + 0.5);
-  vec4 isDead = vec4(equal(BLEND(resRaw), vec4(0.0)));
-  vec4 live = 1.0 - isDead;
-  vec4 tomb = isDead * resRaw;
-  vec4 aW0 = isDead * FLAG(resRaw, BIT_TOMB_ACTIVE);
-  vec4 lostAny = isDead * FLAG(resRaw, BIT_TOMB_CUT);
-  vec4 sh0 = FLAG(resRaw, BIT_SHALLOW), st0 = FLAG(resRaw, BIT_STEEP), ln0 = FLAG(resRaw, BIT_LINE);
-  vec4 liveNoSlope = live * (1.0 - sh0) * (1.0 - st0);
-  vec4 live45 = liveNoSlope * ln0;
-  vec4 livePlain = liveNoSlope * (1.0 - ln0);
-  vec4 f32_0 = FLAG(resRaw, BIT_LONG3), f128_0 = FLAG(resRaw, BIT_LONG4);
-  vec4 live21Blk = live * ln0 * abs(sh0 - st0) * f32_0 * f128_0;
-  vec4 w0Blocked = live45 * f128_0 + live21Blk;
-  vec4 flip37Bit = live45 * f32_0;
-  vec4 w0PlainLine = livePlain * f32_0;
-  vec4 res = live * (resRaw - liveNoSlope * (32.0 * f32_0 + 128.0 * f128_0) - 160.0 * live21Blk);
-  vec4 res0 = res;
-  vec4 w0AnyCut = max(lostAny, live * vec4(notEqual(BLEND(res0), vec4(2.0))));
-  bool noCuts = dot(live + aW0, vec4(1.0)) == 0.0;
+  vec4 resRaw = vec4(0.0), live = vec4(0.0), aW0 = vec4(0.0);
+  bool noCuts = true;
+  if (!resZero)
+  {
+    resRaw = floor(rawRes * 255.0 + 0.5);
+    live = cut4(resRaw);
+    aW0 = (1.0 - live) * FLAG(resRaw, BIT_TOMB_ACTIVE);
+    noCuts = dot(live + aW0, vec4(1.0)) == 0.0;
+  }
 
   // Fast path: when neither pass 0 nor resolve cuts any corner, only rules 42, 44 and 49 can cut one,
   // and all three need contrast >= min(XBRZ_MINC, XBRZ_BAR49) on both axes (D or F, and B or H)
@@ -1925,16 +1909,46 @@ void main()
   sDSq = distSqY(nE, nD); sFSq = distSqY(nE, nF);
   if (noCuts && max(sDSq, sFSq) < fastLimSq)
   {
-    FRAG_OUT = res / 255.0;
+    FRAG_OUT = vec4(0.0);
     return;
   }
   nB = toYCbCr(pB);  nH = toYCbCr(pH);
   sBSq = distSqY(nE, nB); sHSq = distSqY(nE, nH);
   if (noCuts && max(sBSq, sHSq) < fastLimSq)
   {
-    FRAG_OUT = res / 255.0;
+    FRAG_OUT = vec4(0.0);
     return;
   }
+
+  vec4 tomb = vec4(0.0), w0Blocked = vec4(0.0), flip37Bit = vec4(0.0), w0PlainLine = vec4(0.0), res = vec4(0.0), w0AnyCut = vec4(0.0);
+  if (!resZero)
+  {
+    vec4 isDead = 1.0 - live;
+    tomb = isDead * resRaw;
+    vec4 lostAny = isDead * FLAG(resRaw, BIT_TOMB_CUT);
+    if (dot(live, vec4(1.0)) > 0.5)
+    {
+      if (all(lessThan(resRaw * live, vec4(31.5))))
+      {
+        res = live * resRaw;
+      }
+      else
+      {
+        vec4 sh0 = FLAG(resRaw, BIT_SHALLOW), st0 = FLAG(resRaw, BIT_STEEP), ln0 = FLAG(resRaw, BIT_LINE);
+        vec4 liveNoSlope = live * (1.0 - sh0) * (1.0 - st0);
+        vec4 live45 = liveNoSlope * ln0;
+        vec4 livePlain = liveNoSlope * (1.0 - ln0);
+        vec4 f32_0 = FLAG(resRaw, BIT_LONG3), f128_0 = FLAG(resRaw, BIT_LONG4);
+        vec4 live21Blk = live * ln0 * abs(sh0 - st0) * f32_0 * f128_0;
+        w0Blocked = live45 * f128_0 + live21Blk;
+        flip37Bit = live45 * f32_0;
+        w0PlainLine = livePlain * f32_0;
+        res = live * (resRaw - liveNoSlope * (32.0 * f32_0 + 128.0 * f128_0) - 160.0 * live21Blk);
+      }
+    }
+    w0AnyCut = max(lostAny, live * vec4(notEqual(BLEND(res), vec4(2.0))));
+  }
+  vec4 res0 = res;
 
 
   gHaveCardI = false; gHaveDiagI = false; gHaveDiagC = false;
