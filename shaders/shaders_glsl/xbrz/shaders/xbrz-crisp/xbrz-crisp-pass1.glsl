@@ -151,23 +151,25 @@ const float INV_SQRT2 = 0.7071067811865475;
 
 #if __VERSION__ < 300
 // Decision-word bit layout (0..255 per corner: x = TL, y = TR, z = BR, w = BL):
-//   bits 0..1 (BLEND): 0 = none, 1 = normal, 2 = dominant (pass0) / thin sliver R14 (resolve+), 3 = weak (pass0) / small tip R23/R40 (resolve+)
-//   bit  2 (  4.0): BIT_LINE    - line blend (45-deg unless BIT_SHALLOW or BIT_STEEP is also set)
-//   bit  3 (  8.0): BIT_SEC     - blend with second candidate neighbor (B, F, H, D instead of D, B, F, H)
-//   bit  4 ( 16.0): BIT_SHALLOW - shallow 2:1 (or 3:1 / 4:1 when paired with BIT_LONG3 / BIT_LONG4)
-//   bit  5 ( 32.0): BIT_TONE    - pass0: hue-weighted-only line (rule 9); resolve+: BIT_LONG3 (3:1 slope) or BIT_ARC45 (isolated flat-wall 45-deg arc, match->pass1)
-//   bit  6 ( 64.0): BIT_STEEP   - steep 2:1 (or 3:1 / 4:1 when paired with BIT_LONG3 / BIT_LONG4)
-//   bit  7 (128.0): BIT_BLOCKED - pass0: diagonal-limit blocked (rule 2); resolve+: BIT_LONG4 (4:1 slope); BIT_LONG3+BIT_LONG4 (160) on 2:1 = BIT_ARC21 (C1 flat->2:1->45-deg curve)
-#define BIT_LINE    4.0
-#define BIT_SEC     8.0
-#define BIT_SHALLOW 16.0
-#define BIT_TONE    32.0
-#define BIT_LONG3   32.0
-#define BIT_ARC45   32.0
-#define BIT_ARC21   160.0
-#define BIT_STEEP   64.0
-#define BIT_BLOCKED 128.0
-#define BIT_LONG4   128.0
+//   bits 0..1 (BLEND): 0 = none (or resolve->match tombstone when >= 128), 1 = normal, 2 = dominant (pass0) / thin sliver R14 (resolve+), 3 = weak (pass0) / small tip R23/R40 (resolve+)
+//   bit  2 (  4.0): BIT_LINE        - line blend (45-deg unless BIT_SHALLOW or BIT_STEEP is also set); on tombstone: pass0 BIT_LINE (non-weak only)
+//   bit  3 (  8.0): BIT_SEC         - blend with second candidate neighbor (B, F, H, D instead of D, B, F, H)
+//   bit  4 ( 16.0): BIT_SHALLOW     - shallow 2:1 (or 3:1 / 4:1 with BIT_LONG3 / BIT_LONG4)
+//   bit  5 ( 32.0): BIT_TONE (pass0) / BIT_LONG3 (3:1) / BIT_ARC45 (match->pass1) / BIT_TOMB_ACTIVE (resolve->match: tombstone p0ActiveCut, or live 45-deg secFlipped / plain w0_LINE)
+//   bit  6 ( 64.0): BIT_STEEP       - steep 2:1 (or 3:1 / 4:1 with BIT_LONG3 / BIT_LONG4)
+//   bit  7 (128.0): BIT_BLOCKED (pass0) / BIT_LONG4 (4:1) / BIT_TOMB_CUT (resolve->match: tombstone cut4(w0), or live 45-deg w0_BLOCKED); 5+7 (160) on pure 2:1 = w0_BLOCKED (resolve->match) / BIT_ARC21 (match->pass1)
+#define BIT_LINE        4.0
+#define BIT_SEC         8.0
+#define BIT_SHALLOW     16.0
+#define BIT_TONE        32.0
+#define BIT_LONG3       32.0
+#define BIT_ARC45       32.0
+#define BIT_TOMB_ACTIVE 32.0
+#define BIT_ARC21       160.0
+#define BIT_STEEP       64.0
+#define BIT_BLOCKED     128.0
+#define BIT_LONG4       128.0
+#define BIT_TOMB_CUT    128.0
 
 #define BLEND(r)   mod(r, 4.0)
 #define FLAG(r, f) mod(floor((r) / (f)), 2.0)

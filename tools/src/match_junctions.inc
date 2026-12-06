@@ -6,8 +6,7 @@
 bool keptWhole(vec2 n)
 {
   if (dot(cut4(cardInfo(n)), vec4(1.0)) > 0.5) return false;
-  vec4 w0 = W0_AT(n.x, n.y);
-  return dot(cut4(w0) * vec4(lessThan(BLEND(w0), vec4(3.0))) * FLAG(w0, BIT_LINE), vec4(1.0)) > 0.5;
+  return dot(tombLine(INFO_RAW_AT(n.x, n.y)), vec4(1.0)) > 0.5;
 }
 bool keptWholeCached(vec2 n, inout vec4 kwCache)
 {
@@ -19,7 +18,7 @@ bool keptWholeCached(vec2 n, inout vec4 kwCache)
   return v;
 }
 #define XBRZ_STEP38 0.5
-vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
+vec4 junc4(vec4 res, vec4 w0Blocked, vec4 pairSq, vec4 minCornerSq)
 {
   vec4 cRes = cut4(res);
   vec4 is45_38 = rIsLine45(res);
@@ -126,7 +125,7 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
     if (do45 && noWxLine)
     {
       float min6Sq = min(min(dot(minCornerSq, m), dot(pairSq, m)), dXMinSq);
-      bool chaotic4 = min6Sq >= SQ255(60.0) && (FLAG(dot(w0, m), BIT_BLOCKED) > 0.5 || noDiagLine);
+      bool chaotic4 = min6Sq >= SQ255(60.0) && (dot(w0Blocked, m) > 0.5 || noDiagLine);
       bool kwWall = noDiagLine
                  && ((dChXSq >= SQ255(40.0) && dCvXSq < SQ255(40.0) && keptWholeCached(vec2(c.x, 0.0), kwCache))
                   || (dCvXSq >= SQ255(40.0) && dChXSq < SQ255(40.0) && keptWholeCached(vec2(0.0, c.y), kwCache)));
@@ -145,7 +144,7 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
       paintPairOffsets(i, c, FLAG(wc, BIT_SEC) > 0.5, pOff, qOff);
       float nw = dot(cardInfo(nbrOff), vtxCorner(-c));
       bool ePaintsNbr = dot(pOff, nbrOff) > 0.5;
-      bool drop21 = ePaintsNbr && BLEND(nw) < 0.5 && FLAG(dot(w0, m), BIT_BLOCKED) > 0.5;
+      bool drop21 = ePaintsNbr && BLEND(nw) < 0.5 && dot(w0Blocked, m) > 0.5;
       if (!drop21 && !ePaintsNbr && noDiagLine && sideSq(-othOff) >= SQ255(60.0)
           && !withinY255(cardColor(othOff), diagColor(nbrOff - othOff), XBRZ_SAME_M))
       {

@@ -27,3 +27,25 @@ vec4 rIsPure21(vec4 w)
 
 float wordPlain(bool sec)  { return sec ? (1.0 + BIT_SEC) : 1.0; }
 float wordLine45(bool sec) { return sec ? (1.0 + BIT_LINE + BIT_SEC) : (1.0 + BIT_LINE); }
+
+// ---- Schema resolve -> match provenance/tombstone helpers ----
+vec4 tombActive(vec4 w) { return vec4(equal(BLEND(w), vec4(0.0))) * FLAG(w, BIT_TOMB_ACTIVE); }
+vec4 tombLine(vec4 w)   { return vec4(equal(BLEND(w), vec4(0.0))) * FLAG(w, BIT_LINE); }
+vec4 stripResolve(vec4 w)
+{
+#if __VERSION__ >= 300
+  uvec4 u = uvec4(w + 0.5);
+  uvec4 live = uvec4(notEqual(u & uvec4(3u), uvec4(0u)));
+  uvec4 noSlope = uvec4(equal(u & uvec4(80u), uvec4(0u)));
+  uvec4 blk21 = uvec4(equal(u & uvec4(160u), uvec4(160u)));
+  uvec4 mask = (noSlope | blk21) * uvec4(160u);
+  return vec4((u & ~mask) * live);
+#else
+  vec4 live = cut4(w);
+  vec4 sh = FLAG(w, BIT_SHALLOW), st = FLAG(w, BIT_STEEP);
+  vec4 noSlope = (1.0 - sh) * (1.0 - st);
+  vec4 f32 = FLAG(w, BIT_LONG3), f128 = FLAG(w, BIT_LONG4);
+  vec4 blk21 = abs(sh - st) * f32 * f128;
+  return live * (w - noSlope * (32.0 * f32 + 128.0 * f128) - 160.0 * blk21);
+#endif
+}

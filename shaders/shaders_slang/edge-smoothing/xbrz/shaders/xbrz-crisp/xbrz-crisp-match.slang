@@ -78,35 +78,33 @@ layout(set = 0, binding = 2) uniform sampler2D Source;
 // the input of the first pass (the preset's reference pass), which is the original image unless
 // other shaders run before xBRZ
 layout(set = 0, binding = 3) uniform sampler2D xbrz_crisp_refpass;
-// pass 0's decisions, before the resolve pass changed them
-layout(set = 0, binding = 4) uniform sampler2D xbrz_crisp_pass0;
 ivec2 gIpx = ivec2(0), gMaxI = ivec2(0);
 #define ORIG_SIZE params.xbrz_crisp_refpassSize
 #define OUT_SIZE params.OutputSize
 #define P(x,y) texelFetch(xbrz_crisp_refpass, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0).rgb
 #define INFO_CENTER texelFetch(Source, gIpx, 0)
-#define INFO_AT(x, y) floor(texelFetch(Source, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0) * 255.0 + 0.5)
-#define W0_RAW texelFetch(xbrz_crisp_pass0, gIpx, 0)
-#define W0_AT(x, y) floor(texelFetch(xbrz_crisp_pass0, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0) * 255.0 + 0.5)
+#define INFO_RAW_AT(x, y) floor(texelFetch(Source, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0) * 255.0 + 0.5)
 
 // Decision-word bit layout (0..255 per corner: x = TL, y = TR, z = BR, w = BL):
-//   bits 0..1 (BLEND): 0 = none, 1 = normal, 2 = dominant (pass0) / thin sliver R14 (resolve+), 3 = weak (pass0) / small tip R23/R40 (resolve+)
-//   bit  2 (  4.0): BIT_LINE    - line blend (45-deg unless BIT_SHALLOW or BIT_STEEP is also set)
-//   bit  3 (  8.0): BIT_SEC     - blend with second candidate neighbor (B, F, H, D instead of D, B, F, H)
-//   bit  4 ( 16.0): BIT_SHALLOW - shallow 2:1 (or 3:1 / 4:1 when paired with BIT_LONG3 / BIT_LONG4)
-//   bit  5 ( 32.0): BIT_TONE    - pass0: hue-weighted-only line (rule 9); resolve+: BIT_LONG3 (3:1 slope) or BIT_ARC45 (isolated flat-wall 45-deg arc, match->pass1)
-//   bit  6 ( 64.0): BIT_STEEP   - steep 2:1 (or 3:1 / 4:1 when paired with BIT_LONG3 / BIT_LONG4)
-//   bit  7 (128.0): BIT_BLOCKED - pass0: diagonal-limit blocked (rule 2); resolve+: BIT_LONG4 (4:1 slope); BIT_LONG3+BIT_LONG4 (160) on 2:1 = BIT_ARC21 (C1 flat->2:1->45-deg curve)
-#define BIT_LINE    4.0
-#define BIT_SEC     8.0
-#define BIT_SHALLOW 16.0
-#define BIT_TONE    32.0
-#define BIT_LONG3   32.0
-#define BIT_ARC45   32.0
-#define BIT_ARC21   160.0
-#define BIT_STEEP   64.0
-#define BIT_BLOCKED 128.0
-#define BIT_LONG4   128.0
+//   bits 0..1 (BLEND): 0 = none (or resolve->match tombstone when >= 128), 1 = normal, 2 = dominant (pass0) / thin sliver R14 (resolve+), 3 = weak (pass0) / small tip R23/R40 (resolve+)
+//   bit  2 (  4.0): BIT_LINE        - line blend (45-deg unless BIT_SHALLOW or BIT_STEEP is also set); on tombstone: pass0 BIT_LINE (non-weak only)
+//   bit  3 (  8.0): BIT_SEC         - blend with second candidate neighbor (B, F, H, D instead of D, B, F, H)
+//   bit  4 ( 16.0): BIT_SHALLOW     - shallow 2:1 (or 3:1 / 4:1 with BIT_LONG3 / BIT_LONG4)
+//   bit  5 ( 32.0): BIT_TONE (pass0) / BIT_LONG3 (3:1) / BIT_ARC45 (match->pass1) / BIT_TOMB_ACTIVE (resolve->match: tombstone p0ActiveCut, or live 45-deg secFlipped / plain w0_LINE)
+//   bit  6 ( 64.0): BIT_STEEP       - steep 2:1 (or 3:1 / 4:1 with BIT_LONG3 / BIT_LONG4)
+//   bit  7 (128.0): BIT_BLOCKED (pass0) / BIT_LONG4 (4:1) / BIT_TOMB_CUT (resolve->match: tombstone cut4(w0), or live 45-deg w0_BLOCKED); 5+7 (160) on pure 2:1 = w0_BLOCKED (resolve->match) / BIT_ARC21 (match->pass1)
+#define BIT_LINE        4.0
+#define BIT_SEC         8.0
+#define BIT_SHALLOW     16.0
+#define BIT_TONE        32.0
+#define BIT_LONG3       32.0
+#define BIT_ARC45       32.0
+#define BIT_TOMB_ACTIVE 32.0
+#define BIT_ARC21       160.0
+#define BIT_STEEP       64.0
+#define BIT_BLOCKED     128.0
+#define BIT_LONG4       128.0
+#define BIT_TOMB_CUT    128.0
 
 #define BLEND(r)   mod(r, 4.0)
 #define FLAG(r, f) mod(floor((r) / (f)), 2.0)
@@ -137,6 +135,29 @@ vec4 rIsPure21(vec4 w)
 
 float wordPlain(bool sec)  { return sec ? (1.0 + BIT_SEC) : 1.0; }
 float wordLine45(bool sec) { return sec ? (1.0 + BIT_LINE + BIT_SEC) : (1.0 + BIT_LINE); }
+
+// ---- Schema resolve -> match provenance/tombstone helpers ----
+vec4 tombActive(vec4 w) { return vec4(equal(BLEND(w), vec4(0.0))) * FLAG(w, BIT_TOMB_ACTIVE); }
+vec4 tombLine(vec4 w)   { return vec4(equal(BLEND(w), vec4(0.0))) * FLAG(w, BIT_LINE); }
+vec4 stripResolve(vec4 w)
+{
+#if __VERSION__ >= 300
+  uvec4 u = uvec4(w + 0.5);
+  uvec4 live = uvec4(notEqual(u & uvec4(3u), uvec4(0u)));
+  uvec4 noSlope = uvec4(equal(u & uvec4(80u), uvec4(0u)));
+  uvec4 blk21 = uvec4(equal(u & uvec4(160u), uvec4(160u)));
+  uvec4 mask = (noSlope | blk21) * uvec4(160u);
+  return vec4((u & ~mask) * live);
+#else
+  vec4 live = cut4(w);
+  vec4 sh = FLAG(w, BIT_SHALLOW), st = FLAG(w, BIT_STEEP);
+  vec4 noSlope = (1.0 - sh) * (1.0 - st);
+  vec4 f32 = FLAG(w, BIT_LONG3), f128 = FLAG(w, BIT_LONG4);
+  vec4 blk21 = abs(sh - st) * f32 * f128;
+  return live * (w - noSlope * (32.0 * f32 + 128.0 * f128) - 160.0 * blk21);
+#endif
+}
+#define INFO_AT(x, y) stripResolve(INFO_RAW_AT(x, y))
 // Canonical D4 corner-vector helpers (corners: x=TL, y=TR, z=BR, w=BL)
 vec4 rotCW(vec4 v)  { return v.wxyz; }
 vec4 rotCCW(vec4 v) { return v.yzwx; }
@@ -958,8 +979,7 @@ vec4 applyRule49(vec4 res, vec4 res0, vec4 pairSq, float minSideSq, float maxSid
 bool keptWhole(vec2 n)
 {
   if (dot(cut4(cardInfo(n)), vec4(1.0)) > 0.5) return false;
-  vec4 w0 = W0_AT(n.x, n.y);
-  return dot(cut4(w0) * vec4(lessThan(BLEND(w0), vec4(3.0))) * FLAG(w0, BIT_LINE), vec4(1.0)) > 0.5;
+  return dot(tombLine(INFO_RAW_AT(n.x, n.y)), vec4(1.0)) > 0.5;
 }
 bool keptWholeCached(vec2 n, inout vec4 kwCache)
 {
@@ -971,7 +991,7 @@ bool keptWholeCached(vec2 n, inout vec4 kwCache)
   return v;
 }
 #define XBRZ_STEP38 0.5
-vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
+vec4 junc4(vec4 res, vec4 w0Blocked, vec4 pairSq, vec4 minCornerSq)
 {
   vec4 cRes = cut4(res);
   vec4 is45_38 = rIsLine45(res);
@@ -1078,7 +1098,7 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
     if (do45 && noWxLine)
     {
       float min6Sq = min(min(dot(minCornerSq, m), dot(pairSq, m)), dXMinSq);
-      bool chaotic4 = min6Sq >= SQ255(60.0) && (FLAG(dot(w0, m), BIT_BLOCKED) > 0.5 || noDiagLine);
+      bool chaotic4 = min6Sq >= SQ255(60.0) && (dot(w0Blocked, m) > 0.5 || noDiagLine);
       bool kwWall = noDiagLine
                  && ((dChXSq >= SQ255(40.0) && dCvXSq < SQ255(40.0) && keptWholeCached(vec2(c.x, 0.0), kwCache))
                   || (dCvXSq >= SQ255(40.0) && dChXSq < SQ255(40.0) && keptWholeCached(vec2(0.0, c.y), kwCache)));
@@ -1097,7 +1117,7 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
       paintPairOffsets(i, c, FLAG(wc, BIT_SEC) > 0.5, pOff, qOff);
       float nw = dot(cardInfo(nbrOff), vtxCorner(-c));
       bool ePaintsNbr = dot(pOff, nbrOff) > 0.5;
-      bool drop21 = ePaintsNbr && BLEND(nw) < 0.5 && FLAG(dot(w0, m), BIT_BLOCKED) > 0.5;
+      bool drop21 = ePaintsNbr && BLEND(nw) < 0.5 && dot(w0Blocked, m) > 0.5;
       if (!drop21 && !ePaintsNbr && noDiagLine && sideSq(-othOff) >= SQ255(60.0)
           && !withinY255(cardColor(othOff), diagColor(nbrOff - othOff), XBRZ_SAME_M))
       {
@@ -1430,7 +1450,7 @@ vec4 applyRule42b(vec4 res, vec4 pairSq, vec4 minCornerSq)
 // ============================================================================================
 
 // Rule 26 (lost cut rescue + gap fill + Rule 43 dome + clean 45-deg continuation)
-vec4 applyRule26Lost(vec4 res, vec4 w0, vec4 aW0, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
+vec4 applyRule26Lost(vec4 res, vec4 tomb, vec4 aW0, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
 {
   vec4 lost = aW0 * (1.0 - cut4(res));
   if (dot(lost, vec4(1.0)) <= 0.0) return res;
@@ -1460,7 +1480,7 @@ vec4 applyRule26Lost(vec4 res, vec4 w0, vec4 aW0, vec4 pairSq, vec4 minCornerSq,
       vec4 onRamp26 = triLt4(minCornerSq, pairSq, 1.12 * 1.12, maxCornerSq);
       pairCloser *= 1.0 - junc26 * (1.0 - onRamp26);
     }
-    fix = max(needGap * wrapN, lostStrong * pairCloser * part * l45 * (1.0 - FLAG(w0, BIT_LINE)));
+    fix = max(needGap * wrapN, lostStrong * pairCloser * part * l45 * (1.0 - FLAG(tomb, BIT_LINE)));
   }
   vec4 far43 = vec4(greaterThanEqual(minCornerSq, vec4(mincSq)))
              * vec4(lessThan(minCornerSq.zwxy, vec4(SQ255(XBRZ_SAME_M))))
@@ -1468,18 +1488,16 @@ vec4 applyRule26Lost(vec4 res, vec4 w0, vec4 aW0, vec4 pairSq, vec4 minCornerSq,
   if (dot(lost, far43) > 0.0) fix = max(fix, domes43(lost * far43));
   if (dot(fix, vec4(1.0)) > 0.0)
   {
-    vec4 noR9 = 1.0 - FLAG(w0, BIT_TONE);
-    vec4 back = 1.0 + BIT_LINE * FLAG(w0, BIT_LINE) + BIT_SEC * FLAG(w0, BIT_SEC)
-              + noR9 * (BIT_SHALLOW * FLAG(w0, BIT_SHALLOW) + BIT_STEEP * FLAG(w0, BIT_STEEP));
+    vec4 back = 1.0 + mod(tomb, BIT_TOMB_CUT) - BIT_TOMB_ACTIVE * FLAG(tomb, BIT_TOMB_ACTIVE);
     res = mix(res, back, fix);
   }
   // Rescue a lost pass-0 diagonal line as a clean 45 deg line when P and Q are closer to each other than to E
   // (pair < minSide, minSide >= 40) and P's opposite corner already draws a live 45 deg line painting E
-  vec4 cont45 = lost * (1.0 - cut4(res)) * FLAG(w0, BIT_LINE) * vec4(lessThan(pairSq, minCornerSq))
+  vec4 cont45 = lost * (1.0 - cut4(res)) * FLAG(tomb, BIT_LINE) * vec4(lessThan(pairSq, minCornerSq))
               * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(XBRZ_MATCH_EDGE))));
   if (dot(cont45, vec4(1.0)) > 0.5)
   {
-    vec4 w0Sec = FLAG(w0, BIT_SEC);
+    vec4 w0Sec = FLAG(tomb, BIT_SEC);
     ensureCardInfo();
     vec4 pOpp = pickCard4(gIB, gID, gIF, gIH, w0Sec);
     vec4 base45 = cont45 * cut4(pOpp) * rIsLine45(pOpp);
@@ -1515,10 +1533,10 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
     if (dot(nb1Orph, vec4(1.0)) > 0.5)
     {
       vec4 oW0 = vec4(
-        nb1Orph.x > 0.5 ? p0ActiveCut(W0_AT(-1.0, -1.0)).z : 0.0,
-        nb1Orph.y > 0.5 ? p0ActiveCut(W0_AT( 1.0, -1.0)).w : 0.0,
-        nb1Orph.z > 0.5 ? p0ActiveCut(W0_AT( 1.0,  1.0)).x : 0.0,
-        nb1Orph.w > 0.5 ? p0ActiveCut(W0_AT(-1.0,  1.0)).y : 0.0);
+        nb1Orph.x > 0.5 ? tombActive(INFO_RAW_AT(-1.0, -1.0)).z : 0.0,
+        nb1Orph.y > 0.5 ? tombActive(INFO_RAW_AT( 1.0, -1.0)).w : 0.0,
+        nb1Orph.z > 0.5 ? tombActive(INFO_RAW_AT( 1.0,  1.0)).x : 0.0,
+        nb1Orph.w > 0.5 ? tombActive(INFO_RAW_AT(-1.0,  1.0)).y : 0.0);
       drop = nb1Orph * oW0;
     }
     vec4 diffSec = nb1 * oR * (1.0 - abs(FLAG(res, BIT_SEC) - FLAG(oInfo, BIT_SEC)));
@@ -1577,10 +1595,10 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
       ph26 *= (1.0 - oR) * (1.0 - runLive);
       if (dot(ph26, vec4(1.0)) > 0.5)
       {
-        vec4 wA = (ph26.y + ph26.w > 0.5) ? p0ActiveCut(W0_AT(-1.0, -1.0)) : vec4(0.0);
-        vec4 wC = (ph26.x + ph26.z > 0.5) ? p0ActiveCut(W0_AT( 1.0, -1.0)) : vec4(0.0);
-        vec4 wI = (ph26.y + ph26.w > 0.5) ? p0ActiveCut(W0_AT( 1.0,  1.0)) : vec4(0.0);
-        vec4 wG = (ph26.x + ph26.z > 0.5) ? p0ActiveCut(W0_AT(-1.0,  1.0)) : vec4(0.0);
+        vec4 wA = (ph26.y + ph26.w > 0.5) ? tombActive(INFO_RAW_AT(-1.0, -1.0)) : vec4(0.0);
+        vec4 wC = (ph26.x + ph26.z > 0.5) ? tombActive(INFO_RAW_AT( 1.0, -1.0)) : vec4(0.0);
+        vec4 wI = (ph26.y + ph26.w > 0.5) ? tombActive(INFO_RAW_AT( 1.0,  1.0)) : vec4(0.0);
+        vec4 wG = (ph26.x + ph26.z > 0.5) ? tombActive(INFO_RAW_AT(-1.0,  1.0)) : vec4(0.0);
         vec4 hadRunP0 = vec4(max(wC.x, wG.x), max(wA.y, wI.y), max(wC.z, wG.z), max(wA.w, wI.w));
         res *= 1.0 - ph26 * hadRunP0;
       }
@@ -1827,12 +1845,25 @@ void main()
     FRAG_OUT = vec4(0.0);
     return;
   }
-  vec4 rawW0 = W0_RAW;
-  vec4 res = floor(rawRes * 255.0 + 0.5);
+  vec4 resRaw = floor(rawRes * 255.0 + 0.5);
+  vec4 isDead = vec4(equal(BLEND(resRaw), vec4(0.0)));
+  vec4 live = 1.0 - isDead;
+  vec4 tomb = isDead * resRaw;
+  vec4 aW0 = isDead * FLAG(resRaw, BIT_TOMB_ACTIVE);
+  vec4 lostAny = isDead * FLAG(resRaw, BIT_TOMB_CUT);
+  vec4 sh0 = FLAG(resRaw, BIT_SHALLOW), st0 = FLAG(resRaw, BIT_STEEP), ln0 = FLAG(resRaw, BIT_LINE);
+  vec4 liveNoSlope = live * (1.0 - sh0) * (1.0 - st0);
+  vec4 live45 = liveNoSlope * ln0;
+  vec4 livePlain = liveNoSlope * (1.0 - ln0);
+  vec4 f32_0 = FLAG(resRaw, BIT_LONG3), f128_0 = FLAG(resRaw, BIT_LONG4);
+  vec4 live21Blk = live * ln0 * abs(sh0 - st0) * f32_0 * f128_0;
+  vec4 w0Blocked = live45 * f128_0 + live21Blk;
+  vec4 flip37Bit = live45 * f32_0;
+  vec4 w0PlainLine = livePlain * f32_0;
+  vec4 res = live * (resRaw - liveNoSlope * (32.0 * f32_0 + 128.0 * f128_0) - 160.0 * live21Blk);
   vec4 res0 = res;
-  vec4 w0 = floor(rawW0 * 255.0 + 0.5);
-  vec4 aW0 = p0ActiveCut(w0);
-  bool noCuts = dot(cut4(res) + aW0, vec4(1.0)) == 0.0;
+  vec4 w0AnyCut = max(lostAny, live * vec4(notEqual(BLEND(res0), vec4(2.0))));
+  bool noCuts = dot(live + aW0, vec4(1.0)) == 0.0;
 
   // Fast path: when neither pass 0 nor resolve cuts any corner, only rules 42, 44 and 49 can cut one,
   // and all three need contrast >= min(XBRZ_MINC, XBRZ_BAR49) on both axes (D or F, and B or H)
@@ -1864,7 +1895,7 @@ void main()
   bool loneE = minSideSq >= SQ255(XBRZ_SAME_M);
 
   // ---- Phase 1: Rescues (26Lost+43+cont45) ----
-  res = applyRule26Lost(res, w0, aW0, pairSq, minCornerSq, maxCornerSq);
+  res = applyRule26Lost(res, tomb, aW0, pairSq, minCornerSq, maxCornerSq);
 
   // ---- Phase 2: Upgrades, Prunes & Color Flips (26f, 26b, 28Match, 26e, 26c, 38, 39, 40, 45, 48c, ghost37) ----
   if (dot(cut4(res), vec4(1.0)) > 0.0)
@@ -1872,7 +1903,7 @@ void main()
     res = applyRule26f(res, pairSq, minCornerSq);
     res = applyRule26b(res, pairSq, minCornerSq, maxCornerSq);
     res = applyRule28Match(res, pairSq);
-    if (dot(cut4(res), vec4(1.0)) > 0.0) res = junc4(res, w0, pairSq, minCornerSq);
+    if (dot(cut4(res), vec4(1.0)) > 0.0) res = junc4(res, w0Blocked, pairSq, minCornerSq);
     if (dot(cut4(res), vec4(1.0)) > 0.0)
     {
       vec4 m39 = cut4(res) * vec4(greaterThan(minCornerSq, vec4(SQ255(20.0))))
@@ -1889,14 +1920,14 @@ void main()
     {
       if (maxSideSq >= SQ255(80.0) && !loneE) res = applyRule45(res, pairSq, minCornerSq, maxCornerSq);
       res = applyRule48c(res, pairSq);
-      // Ghost Rule-37 flip guard: if resolve flipped BIT_SEC from w0 on a 3-color 45-deg line
+      // Ghost Rule-37 flip guard: if resolve flipped BIT_SEC from pass0 on a 3-color 45-deg line
       // on a flat background corner (both opposite cardinals match E) solely due to a facing pass-0 cut
       // that resolve itself killed (post-resolve == 0) with no line on the other side, drop it.
       vec4 sOppCard = vec4(float(sFSq < SQ255(XBRZ_SAME_M) && sHSq < SQ255(XBRZ_SAME_M)),
                            float(sDSq < SQ255(XBRZ_SAME_M) && sHSq < SQ255(XBRZ_SAME_M)),
                            float(sDSq < SQ255(XBRZ_SAME_M) && sBSq < SQ255(XBRZ_SAME_M)),
                            float(sFSq < SQ255(XBRZ_SAME_M) && sBSq < SQ255(XBRZ_SAME_M)));
-      vec4 flip37 = cut4(res) * rIsLine45(res) * vec4(notEqual(FLAG(res, BIT_SEC), FLAG(w0, BIT_SEC)))
+      vec4 flip37 = cut4(res) * rIsLine45(res) * flip37Bit
                   * vec4(greaterThanEqual(pairSq, vec4(SQ255(24.0)))) * sOppCard;
       if (dot(flip37, vec4(1.0)) > 0.5)
       {
@@ -1913,13 +1944,13 @@ void main()
   if (dot(cut4(res), vec4(1.0)) > 0.0)
   {
     vec4 stubBase = vec4(equal(BLEND(res), vec4(1.0))) * (1.0 - FLAG(res, BIT_LINE))
-                  * (1.0 - FLAG(w0, BIT_LINE))
+                  * (1.0 - w0PlainLine)
                   * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))))
                   * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(64.0))));
     if (dot(stubBase, vec4(1.0)) > 0.5)
     {
       vec4 cRes = cut4(res);
-      vec4 lostC = cut4(w0) * (1.0 - cRes);
+      vec4 lostC = w0AnyCut * (1.0 - cRes);
       vec4 lostAdj = lostC.wxyz + lostC.yzwx;
       vec4 curAdj  = cRes.wxyz + cRes.yzwx;
       vec4 orphP = stubBase

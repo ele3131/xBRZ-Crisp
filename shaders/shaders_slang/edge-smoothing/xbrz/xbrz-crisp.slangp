@@ -12,7 +12,6 @@ filter_linear1 = false
 wrap_mode1 = "clamp_to_edge"
 scale_type1 = source
 scale1 = 1.0
-alias1 = xbrz_crisp_pass0
 
 shader2 = shaders/xbrz-crisp/xbrz-crisp-resolve.slang
 filter_linear2 = false

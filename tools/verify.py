@@ -657,11 +657,10 @@ def check_static_lint() -> None:
                         if len(args) >= 2 and num_lit.match(args[1]):
                             raise RuntimeError(f"Numeric FLAG literal in {fn}:{lineno}: {line.strip()}")
                     if fn.startswith("match"):
-                        for _, arg_str in _iter_balanced_calls(code, p0_call):
-                            if not p0_allowed.search(arg_str):
-                                raise RuntimeError(
-                                    f"pass0 schema helper p0* must receive w0/W0_RAW/W0_AT in {fn}:{lineno}: {line.strip()}"
-                                )
+                        for name, _ in _iter_balanced_calls(code, p0_call):
+                            raise RuntimeError(
+                                f"pass0 schema helper {name} is forbidden in match ({fn}:{lineno}): {line.strip()}"
+                            )
                 if bad_ubo_arg and not code.lstrip().startswith("#") and bad_ubo_arg.search(code):
                     raise RuntimeError(
                         f"UBO parameter macro passed to function-like macro in {fn}:{lineno} "

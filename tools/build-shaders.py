@@ -356,16 +356,12 @@ layout(set = 0, binding = 2) uniform sampler2D Source;
 // the input of the first pass (the preset's reference pass), which is the original image unless
 // other shaders run before xBRZ
 layout(set = 0, binding = 3) uniform sampler2D xbrz_crisp_refpass;
-// pass 0's decisions, before the resolve pass changed them
-layout(set = 0, binding = 4) uniform sampler2D xbrz_crisp_pass0;
 ivec2 gIpx = ivec2(0), gMaxI = ivec2(0);
 #define ORIG_SIZE params.xbrz_crisp_refpassSize
 #define OUT_SIZE params.OutputSize
 #define P(x,y) texelFetch(xbrz_crisp_refpass, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0).rgb
 #define INFO_CENTER texelFetch(Source, gIpx, 0)
-#define INFO_AT(x, y) floor(texelFetch(Source, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0) * 255.0 + 0.5)
-#define W0_RAW texelFetch(xbrz_crisp_pass0, gIpx, 0)
-#define W0_AT(x, y) floor(texelFetch(xbrz_crisp_pass0, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0) * 255.0 + 0.5)""",
+#define INFO_RAW_AT(x, y) floor(texelFetch(Source, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0) * 255.0 + 0.5)""",
             "@MATCH_COORDS@": """  gMaxI = ivec2(ORIG_SIZE.xy) - ivec2(1);
   gIpx = clamp(ivec2(floor(vTexCoord * ORIG_SIZE.xy)), ivec2(0), gMaxI);""",
             "@STAGE_PASS1@": f"""
@@ -524,22 +520,16 @@ uniform COMPAT_PRECISION float XBRZ_DIAG;
 uniform sampler2D PassPrev3Texture;
 uniform COMPAT_PRECISION vec2 PassPrev3TextureSize;
 uniform COMPAT_PRECISION vec2 PassPrev3InputSize;
-// pass 0's decisions (two passes back), before the resolve pass changed them
-uniform sampler2D PassPrev2Texture;
-uniform COMPAT_PRECISION vec2 PassPrev2TextureSize;
 #define OUT_SIZE OutputSize
 #define ORIG_INPUT_SIZE PassPrev3InputSize
 #if __VERSION__ >= 300
 ivec2 gIpx = ivec2(0), gSrcMaxI = ivec2(0), gOrigMaxI = ivec2(0);
 #define P(x,y) texelFetch(PassPrev3Texture, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gOrigMaxI), 0).rgb
 #define INFO_CENTER texelFetch(Texture, gIpx, 0)
-#define INFO_AT(x, y) floor(texelFetch(Texture, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gSrcMaxI), 0) * 255.0 + 0.5)
-#define W0_RAW texelFetch(PassPrev2Texture, gIpx, 0)
-#define W0_AT(x, y) floor(texelFetch(PassPrev2Texture, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gSrcMaxI), 0) * 255.0 + 0.5)
+#define INFO_RAW_AT(x, y) floor(texelFetch(Texture, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gSrcMaxI), 0) * 255.0 + 0.5)
 #else
 vec2 gSrcInv = vec2(0.0), gSrcMax = vec2(0.0);
 vec2 gOrigInv = vec2(0.0), gOrigMax = vec2(0.0);
-vec2 gP0Inv = vec2(0.0), gP0Max = vec2(0.0);
 #define ORIG_SIZE vec4(PassPrev3TextureSize, gOrigInv)
 // the first pass's texture and the original's can have different sizes (RetroArch rounds each one
 // up to a power of two on its own, e.g. 256 and 512 with snes9x), so each one is read with its own
@@ -550,12 +540,8 @@ vec2 gP0Inv = vec2(0.0), gP0Max = vec2(0.0);
 #define INFO(uv) COMPAT_TEXTURE(Texture, CLAMP_SRC(uv))
 #define INFO_CENTER INFO(coord)
 #define INFO_STEP gSrcInv
-#define INFO_AT(x, y) floor(INFO(coord + vec2(x, y) * INFO_STEP) * 255.0 + 0.5)
-#define P0_SIZE vec4(PassPrev2TextureSize, gP0Inv)
-#define CLAMP_P0(uv) min((uv), gP0Max)
-#define W0_RAW COMPAT_TEXTURE(PassPrev2Texture, CLAMP_P0(c0))
-#define W0_AT(x, y) floor(COMPAT_TEXTURE(PassPrev2Texture, CLAMP_P0(c0 + vec2(x, y) * gP0Inv)) * 255.0 + 0.5)
-vec2 coord = vec2(0.0), ocoord = vec2(0.0), c0 = vec2(0.0);
+#define INFO_RAW_AT(x, y) floor(INFO(coord + vec2(x, y) * INFO_STEP) * 255.0 + 0.5)
+vec2 coord = vec2(0.0), ocoord = vec2(0.0);
 #endif""",
         "@MATCH_COORDS@": """#if __VERSION__ >= 300
   gSrcMaxI = ivec2(InputSize) - ivec2(1);
@@ -566,12 +552,9 @@ vec2 coord = vec2(0.0), ocoord = vec2(0.0), c0 = vec2(0.0);
   gSrcMax = (InputSize - 0.5) * gSrcInv;
   gOrigInv = 1.0 / PassPrev3TextureSize;
   gOrigMax = (ORIG_INPUT_SIZE - 0.5) * gOrigInv;
-  gP0Inv = 1.0 / PassPrev2TextureSize;
-  gP0Max = (InputSize - 0.5) * gP0Inv;
   vec2 pos = fract(vTexCoord * TextureSize) - vec2(0.5, 0.5);
   coord = vTexCoord - pos * gSrcInv;
   ocoord = coord * TextureSize * gOrigInv;
-  c0 = coord * TextureSize * gP0Inv;
 #endif""",
         "@STAGE_PASS1@": f"""
 {vtx_out}

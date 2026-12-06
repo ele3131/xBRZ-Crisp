@@ -5,6 +5,7 @@
 @STAGE_MATCH@
 
 @include "bits.inc"
+#define INFO_AT(x, y) stripResolve(INFO_RAW_AT(x, y))
 @include "geom_d4.inc"
 @include "color.inc"
 @include "match_geom.inc"
@@ -285,12 +286,25 @@ void main()
     FRAG_OUT = vec4(0.0);
     return;
   }
-  vec4 rawW0 = W0_RAW;
-  vec4 res = floor(rawRes * 255.0 + 0.5);
+  vec4 resRaw = floor(rawRes * 255.0 + 0.5);
+  vec4 isDead = vec4(equal(BLEND(resRaw), vec4(0.0)));
+  vec4 live = 1.0 - isDead;
+  vec4 tomb = isDead * resRaw;
+  vec4 aW0 = isDead * FLAG(resRaw, BIT_TOMB_ACTIVE);
+  vec4 lostAny = isDead * FLAG(resRaw, BIT_TOMB_CUT);
+  vec4 sh0 = FLAG(resRaw, BIT_SHALLOW), st0 = FLAG(resRaw, BIT_STEEP), ln0 = FLAG(resRaw, BIT_LINE);
+  vec4 liveNoSlope = live * (1.0 - sh0) * (1.0 - st0);
+  vec4 live45 = liveNoSlope * ln0;
+  vec4 livePlain = liveNoSlope * (1.0 - ln0);
+  vec4 f32_0 = FLAG(resRaw, BIT_LONG3), f128_0 = FLAG(resRaw, BIT_LONG4);
+  vec4 live21Blk = live * ln0 * abs(sh0 - st0) * f32_0 * f128_0;
+  vec4 w0Blocked = live45 * f128_0 + live21Blk;
+  vec4 flip37Bit = live45 * f32_0;
+  vec4 w0PlainLine = livePlain * f32_0;
+  vec4 res = live * (resRaw - liveNoSlope * (32.0 * f32_0 + 128.0 * f128_0) - 160.0 * live21Blk);
   vec4 res0 = res;
-  vec4 w0 = floor(rawW0 * 255.0 + 0.5);
-  vec4 aW0 = p0ActiveCut(w0);
-  bool noCuts = dot(cut4(res) + aW0, vec4(1.0)) == 0.0;
+  vec4 w0AnyCut = max(lostAny, live * vec4(notEqual(BLEND(res0), vec4(2.0))));
+  bool noCuts = dot(live + aW0, vec4(1.0)) == 0.0;
 
   // Fast path: when neither pass 0 nor resolve cuts any corner, only rules 42, 44 and 49 can cut one,
   // and all three need contrast >= min(XBRZ_MINC, XBRZ_BAR49) on both axes (D or F, and B or H)
@@ -322,7 +336,7 @@ void main()
   bool loneE = minSideSq >= SQ255(XBRZ_SAME_M);
 
   // ---- Phase 1: Rescues (26Lost+43+cont45) ----
-  res = applyRule26Lost(res, w0, aW0, pairSq, minCornerSq, maxCornerSq);
+  res = applyRule26Lost(res, tomb, aW0, pairSq, minCornerSq, maxCornerSq);
 
   // ---- Phase 2: Upgrades, Prunes & Color Flips (26f, 26b, 28Match, 26e, 26c, 38, 39, 40, 45, 48c, ghost37) ----
   if (dot(cut4(res), vec4(1.0)) > 0.0)
@@ -330,7 +344,7 @@ void main()
     res = applyRule26f(res, pairSq, minCornerSq);
     res = applyRule26b(res, pairSq, minCornerSq, maxCornerSq);
     res = applyRule28Match(res, pairSq);
-    if (dot(cut4(res), vec4(1.0)) > 0.0) res = junc4(res, w0, pairSq, minCornerSq);
+    if (dot(cut4(res), vec4(1.0)) > 0.0) res = junc4(res, w0Blocked, pairSq, minCornerSq);
     if (dot(cut4(res), vec4(1.0)) > 0.0)
     {
       vec4 m39 = cut4(res) * vec4(greaterThan(minCornerSq, vec4(SQ255(20.0))))
@@ -347,14 +361,14 @@ void main()
     {
       if (maxSideSq >= SQ255(80.0) && !loneE) res = applyRule45(res, pairSq, minCornerSq, maxCornerSq);
       res = applyRule48c(res, pairSq);
-      // Ghost Rule-37 flip guard: if resolve flipped BIT_SEC from w0 on a 3-color 45-deg line
+      // Ghost Rule-37 flip guard: if resolve flipped BIT_SEC from pass0 on a 3-color 45-deg line
       // on a flat background corner (both opposite cardinals match E) solely due to a facing pass-0 cut
       // that resolve itself killed (post-resolve == 0) with no line on the other side, drop it.
       vec4 sOppCard = vec4(float(sFSq < SQ255(XBRZ_SAME_M) && sHSq < SQ255(XBRZ_SAME_M)),
                            float(sDSq < SQ255(XBRZ_SAME_M) && sHSq < SQ255(XBRZ_SAME_M)),
                            float(sDSq < SQ255(XBRZ_SAME_M) && sBSq < SQ255(XBRZ_SAME_M)),
                            float(sFSq < SQ255(XBRZ_SAME_M) && sBSq < SQ255(XBRZ_SAME_M)));
-      vec4 flip37 = cut4(res) * rIsLine45(res) * vec4(notEqual(FLAG(res, BIT_SEC), FLAG(w0, BIT_SEC)))
+      vec4 flip37 = cut4(res) * rIsLine45(res) * flip37Bit
                   * vec4(greaterThanEqual(pairSq, vec4(SQ255(24.0)))) * sOppCard;
       if (dot(flip37, vec4(1.0)) > 0.5)
       {
@@ -371,13 +385,13 @@ void main()
   if (dot(cut4(res), vec4(1.0)) > 0.0)
   {
     vec4 stubBase = vec4(equal(BLEND(res), vec4(1.0))) * (1.0 - FLAG(res, BIT_LINE))
-                  * (1.0 - FLAG(w0, BIT_LINE))
+                  * (1.0 - w0PlainLine)
                   * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))))
                   * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(64.0))));
     if (dot(stubBase, vec4(1.0)) > 0.5)
     {
       vec4 cRes = cut4(res);
-      vec4 lostC = cut4(w0) * (1.0 - cRes);
+      vec4 lostC = w0AnyCut * (1.0 - cRes);
       vec4 lostAdj = lostC.wxyz + lostC.yzwx;
       vec4 curAdj  = cRes.wxyz + cRes.yzwx;
       vec4 orphP = stubBase

@@ -190,6 +190,27 @@ void main()
   vec4 res = min(blendResult, vec4(1.0)) + (2.0 * small23 + 4.0 * line + 8.0 * sec + 16.0 * haveShallowLine + 64.0 * haveSteepLine) * cutFinal;
   res = mix(res, 2.0 + 4.0 + 24.0 * (1.0 - thinSteep) + 64.0 * thinSteep, isThin);
   res += 32.0 * vec4(equal(slope, vec4(3.0))) + 128.0 * vec4(equal(slope, vec4(4.0)));
+  if (XBRZ_MINC > 0.0)
+  {
+    vec4 isDead = 1.0 - max(cutFinal, isThin);
+    // Dead corners (BLEND == 0): pack lossless pass-0 tombstone (0 if never cut)
+    vec4 noWeak0 = p0CutNoWeak(info);
+    vec4 act0 = noWeak0 * (1.0 - blockedBit);
+    vec4 noTone0 = 1.0 - FLAG(info, BIT_TONE);
+    vec4 tomb = BIT_TOMB_CUT * cut4(info)
+              + noWeak0 * (BIT_LINE * FLAG(info, BIT_LINE) + BIT_SEC * FLAG(info, BIT_SEC) + BIT_TOMB_ACTIVE * act0
+                         + noTone0 * (BIT_SHALLOW * FLAG(info, BIT_SHALLOW) + BIT_STEEP * FLAG(info, BIT_STEEP)));
+    // Live corners (BLEND > 0): pack provenance in guaranteed-unused bit slots
+    vec4 liveNoSlope = (1.0 - isDead) * (1.0 - haveShallowLine) * (1.0 - haveSteepLine) * (1.0 - isThin);
+    vec4 live45 = liveNoSlope * line;
+    vec4 livePlain = liveNoSlope * (1.0 - line);
+    vec4 livePure21 = (1.0 - isDead) * (1.0 - isThin) * line * abs(haveShallowLine - haveSteepLine) * vec4(equal(slope, vec4(0.0)));
+    vec4 secFlipped = abs(sec - FLAG(info, BIT_SEC));
+    vec4 prov = live45 * (BIT_TOMB_ACTIVE * secFlipped + BIT_BLOCKED * blockedBit)
+              + livePlain * (BIT_TOMB_ACTIVE * FLAG(info, BIT_LINE))
+              + livePure21 * (BIT_ARC21 * blockedBit);
+    res = mix(res + prov, tomb, isDead);
+  }
   FRAG_OUT = res / 255.0;
 }
 

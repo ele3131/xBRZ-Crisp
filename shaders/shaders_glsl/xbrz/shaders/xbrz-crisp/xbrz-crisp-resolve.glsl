@@ -196,23 +196,25 @@ vec4 geomRamp4(vec4 a2, vec4 b2, vec4 c2, float relLim, float absLim255)
   return mono * vec4(lessThanEqual(perpSq, limSq));
 }
 // Decision-word bit layout (0..255 per corner: x = TL, y = TR, z = BR, w = BL):
-//   bits 0..1 (BLEND): 0 = none, 1 = normal, 2 = dominant (pass0) / thin sliver R14 (resolve+), 3 = weak (pass0) / small tip R23/R40 (resolve+)
-//   bit  2 (  4.0): BIT_LINE    - line blend (45-deg unless BIT_SHALLOW or BIT_STEEP is also set)
-//   bit  3 (  8.0): BIT_SEC     - blend with second candidate neighbor (B, F, H, D instead of D, B, F, H)
-//   bit  4 ( 16.0): BIT_SHALLOW - shallow 2:1 (or 3:1 / 4:1 when paired with BIT_LONG3 / BIT_LONG4)
-//   bit  5 ( 32.0): BIT_TONE    - pass0: hue-weighted-only line (rule 9); resolve+: BIT_LONG3 (3:1 slope) or BIT_ARC45 (isolated flat-wall 45-deg arc, match->pass1)
-//   bit  6 ( 64.0): BIT_STEEP   - steep 2:1 (or 3:1 / 4:1 when paired with BIT_LONG3 / BIT_LONG4)
-//   bit  7 (128.0): BIT_BLOCKED - pass0: diagonal-limit blocked (rule 2); resolve+: BIT_LONG4 (4:1 slope); BIT_LONG3+BIT_LONG4 (160) on 2:1 = BIT_ARC21 (C1 flat->2:1->45-deg curve)
-#define BIT_LINE    4.0
-#define BIT_SEC     8.0
-#define BIT_SHALLOW 16.0
-#define BIT_TONE    32.0
-#define BIT_LONG3   32.0
-#define BIT_ARC45   32.0
-#define BIT_ARC21   160.0
-#define BIT_STEEP   64.0
-#define BIT_BLOCKED 128.0
-#define BIT_LONG4   128.0
+//   bits 0..1 (BLEND): 0 = none (or resolve->match tombstone when >= 128), 1 = normal, 2 = dominant (pass0) / thin sliver R14 (resolve+), 3 = weak (pass0) / small tip R23/R40 (resolve+)
+//   bit  2 (  4.0): BIT_LINE        - line blend (45-deg unless BIT_SHALLOW or BIT_STEEP is also set); on tombstone: pass0 BIT_LINE (non-weak only)
+//   bit  3 (  8.0): BIT_SEC         - blend with second candidate neighbor (B, F, H, D instead of D, B, F, H)
+//   bit  4 ( 16.0): BIT_SHALLOW     - shallow 2:1 (or 3:1 / 4:1 with BIT_LONG3 / BIT_LONG4)
+//   bit  5 ( 32.0): BIT_TONE (pass0) / BIT_LONG3 (3:1) / BIT_ARC45 (match->pass1) / BIT_TOMB_ACTIVE (resolve->match: tombstone p0ActiveCut, or live 45-deg secFlipped / plain w0_LINE)
+//   bit  6 ( 64.0): BIT_STEEP       - steep 2:1 (or 3:1 / 4:1 with BIT_LONG3 / BIT_LONG4)
+//   bit  7 (128.0): BIT_BLOCKED (pass0) / BIT_LONG4 (4:1) / BIT_TOMB_CUT (resolve->match: tombstone cut4(w0), or live 45-deg w0_BLOCKED); 5+7 (160) on pure 2:1 = w0_BLOCKED (resolve->match) / BIT_ARC21 (match->pass1)
+#define BIT_LINE        4.0
+#define BIT_SEC         8.0
+#define BIT_SHALLOW     16.0
+#define BIT_TONE        32.0
+#define BIT_LONG3       32.0
+#define BIT_ARC45       32.0
+#define BIT_TOMB_ACTIVE 32.0
+#define BIT_ARC21       160.0
+#define BIT_STEEP       64.0
+#define BIT_BLOCKED     128.0
+#define BIT_LONG4       128.0
+#define BIT_TOMB_CUT    128.0
 
 #define BLEND(r)   mod(r, 4.0)
 #define FLAG(r, f) mod(floor((r) / (f)), 2.0)
@@ -243,6 +245,28 @@ vec4 rIsPure21(vec4 w)
 
 float wordPlain(bool sec)  { return sec ? (1.0 + BIT_SEC) : 1.0; }
 float wordLine45(bool sec) { return sec ? (1.0 + BIT_LINE + BIT_SEC) : (1.0 + BIT_LINE); }
+
+// ---- Schema resolve -> match provenance/tombstone helpers ----
+vec4 tombActive(vec4 w) { return vec4(equal(BLEND(w), vec4(0.0))) * FLAG(w, BIT_TOMB_ACTIVE); }
+vec4 tombLine(vec4 w)   { return vec4(equal(BLEND(w), vec4(0.0))) * FLAG(w, BIT_LINE); }
+vec4 stripResolve(vec4 w)
+{
+#if __VERSION__ >= 300
+  uvec4 u = uvec4(w + 0.5);
+  uvec4 live = uvec4(notEqual(u & uvec4(3u), uvec4(0u)));
+  uvec4 noSlope = uvec4(equal(u & uvec4(80u), uvec4(0u)));
+  uvec4 blk21 = uvec4(equal(u & uvec4(160u), uvec4(160u)));
+  uvec4 mask = (noSlope | blk21) * uvec4(160u);
+  return vec4((u & ~mask) * live);
+#else
+  vec4 live = cut4(w);
+  vec4 sh = FLAG(w, BIT_SHALLOW), st = FLAG(w, BIT_STEEP);
+  vec4 noSlope = (1.0 - sh) * (1.0 - st);
+  vec4 f32 = FLAG(w, BIT_LONG3), f128 = FLAG(w, BIT_LONG4);
+  vec4 blk21 = abs(sh - st) * f32 * f128;
+  return live * (w - noSlope * (32.0 * f32 + 128.0 * f128) - 160.0 * blk21);
+#endif
+}
 // Canonical D4 corner-vector helpers (corners: x=TL, y=TR, z=BR, w=BL)
 vec4 rotCW(vec4 v)  { return v.wxyz; }
 vec4 rotCCW(vec4 v) { return v.yzwx; }
@@ -1498,6 +1522,27 @@ void main()
   vec4 res = min(blendResult, vec4(1.0)) + (2.0 * small23 + 4.0 * line + 8.0 * sec + 16.0 * haveShallowLine + 64.0 * haveSteepLine) * cutFinal;
   res = mix(res, 2.0 + 4.0 + 24.0 * (1.0 - thinSteep) + 64.0 * thinSteep, isThin);
   res += 32.0 * vec4(equal(slope, vec4(3.0))) + 128.0 * vec4(equal(slope, vec4(4.0)));
+  if (XBRZ_MINC > 0.0)
+  {
+    vec4 isDead = 1.0 - max(cutFinal, isThin);
+    // Dead corners (BLEND == 0): pack lossless pass-0 tombstone (0 if never cut)
+    vec4 noWeak0 = p0CutNoWeak(info);
+    vec4 act0 = noWeak0 * (1.0 - blockedBit);
+    vec4 noTone0 = 1.0 - FLAG(info, BIT_TONE);
+    vec4 tomb = BIT_TOMB_CUT * cut4(info)
+              + noWeak0 * (BIT_LINE * FLAG(info, BIT_LINE) + BIT_SEC * FLAG(info, BIT_SEC) + BIT_TOMB_ACTIVE * act0
+                         + noTone0 * (BIT_SHALLOW * FLAG(info, BIT_SHALLOW) + BIT_STEEP * FLAG(info, BIT_STEEP)));
+    // Live corners (BLEND > 0): pack provenance in guaranteed-unused bit slots
+    vec4 liveNoSlope = (1.0 - isDead) * (1.0 - haveShallowLine) * (1.0 - haveSteepLine) * (1.0 - isThin);
+    vec4 live45 = liveNoSlope * line;
+    vec4 livePlain = liveNoSlope * (1.0 - line);
+    vec4 livePure21 = (1.0 - isDead) * (1.0 - isThin) * line * abs(haveShallowLine - haveSteepLine) * vec4(equal(slope, vec4(0.0)));
+    vec4 secFlipped = abs(sec - FLAG(info, BIT_SEC));
+    vec4 prov = live45 * (BIT_TOMB_ACTIVE * secFlipped + BIT_BLOCKED * blockedBit)
+              + livePlain * (BIT_TOMB_ACTIVE * FLAG(info, BIT_LINE))
+              + livePure21 * (BIT_ARC21 * blockedBit);
+    res = mix(res + prov, tomb, isDead);
+  }
   FRAG_OUT = res / 255.0;
 }
 

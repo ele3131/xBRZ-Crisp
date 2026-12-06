@@ -3,7 +3,7 @@
 // ============================================================================================
 
 // Rule 26 (lost cut rescue + gap fill + Rule 43 dome + clean 45-deg continuation)
-vec4 applyRule26Lost(vec4 res, vec4 w0, vec4 aW0, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
+vec4 applyRule26Lost(vec4 res, vec4 tomb, vec4 aW0, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
 {
   vec4 lost = aW0 * (1.0 - cut4(res));
   if (dot(lost, vec4(1.0)) <= 0.0) return res;
@@ -33,7 +33,7 @@ vec4 applyRule26Lost(vec4 res, vec4 w0, vec4 aW0, vec4 pairSq, vec4 minCornerSq,
       vec4 onRamp26 = triLt4(minCornerSq, pairSq, 1.12 * 1.12, maxCornerSq);
       pairCloser *= 1.0 - junc26 * (1.0 - onRamp26);
     }
-    fix = max(needGap * wrapN, lostStrong * pairCloser * part * l45 * (1.0 - FLAG(w0, BIT_LINE)));
+    fix = max(needGap * wrapN, lostStrong * pairCloser * part * l45 * (1.0 - FLAG(tomb, BIT_LINE)));
   }
   vec4 far43 = vec4(greaterThanEqual(minCornerSq, vec4(mincSq)))
              * vec4(lessThan(minCornerSq.zwxy, vec4(SQ255(XBRZ_SAME_M))))
@@ -41,18 +41,16 @@ vec4 applyRule26Lost(vec4 res, vec4 w0, vec4 aW0, vec4 pairSq, vec4 minCornerSq,
   if (dot(lost, far43) > 0.0) fix = max(fix, domes43(lost * far43));
   if (dot(fix, vec4(1.0)) > 0.0)
   {
-    vec4 noR9 = 1.0 - FLAG(w0, BIT_TONE);
-    vec4 back = 1.0 + BIT_LINE * FLAG(w0, BIT_LINE) + BIT_SEC * FLAG(w0, BIT_SEC)
-              + noR9 * (BIT_SHALLOW * FLAG(w0, BIT_SHALLOW) + BIT_STEEP * FLAG(w0, BIT_STEEP));
+    vec4 back = 1.0 + mod(tomb, BIT_TOMB_CUT) - BIT_TOMB_ACTIVE * FLAG(tomb, BIT_TOMB_ACTIVE);
     res = mix(res, back, fix);
   }
   // Rescue a lost pass-0 diagonal line as a clean 45 deg line when P and Q are closer to each other than to E
   // (pair < minSide, minSide >= 40) and P's opposite corner already draws a live 45 deg line painting E
-  vec4 cont45 = lost * (1.0 - cut4(res)) * FLAG(w0, BIT_LINE) * vec4(lessThan(pairSq, minCornerSq))
+  vec4 cont45 = lost * (1.0 - cut4(res)) * FLAG(tomb, BIT_LINE) * vec4(lessThan(pairSq, minCornerSq))
               * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(XBRZ_MATCH_EDGE))));
   if (dot(cont45, vec4(1.0)) > 0.5)
   {
-    vec4 w0Sec = FLAG(w0, BIT_SEC);
+    vec4 w0Sec = FLAG(tomb, BIT_SEC);
     ensureCardInfo();
     vec4 pOpp = pickCard4(gIB, gID, gIF, gIH, w0Sec);
     vec4 base45 = cont45 * cut4(pOpp) * rIsLine45(pOpp);
@@ -88,10 +86,10 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
     if (dot(nb1Orph, vec4(1.0)) > 0.5)
     {
       vec4 oW0 = vec4(
-        nb1Orph.x > 0.5 ? p0ActiveCut(W0_AT(-1.0, -1.0)).z : 0.0,
-        nb1Orph.y > 0.5 ? p0ActiveCut(W0_AT( 1.0, -1.0)).w : 0.0,
-        nb1Orph.z > 0.5 ? p0ActiveCut(W0_AT( 1.0,  1.0)).x : 0.0,
-        nb1Orph.w > 0.5 ? p0ActiveCut(W0_AT(-1.0,  1.0)).y : 0.0);
+        nb1Orph.x > 0.5 ? tombActive(INFO_RAW_AT(-1.0, -1.0)).z : 0.0,
+        nb1Orph.y > 0.5 ? tombActive(INFO_RAW_AT( 1.0, -1.0)).w : 0.0,
+        nb1Orph.z > 0.5 ? tombActive(INFO_RAW_AT( 1.0,  1.0)).x : 0.0,
+        nb1Orph.w > 0.5 ? tombActive(INFO_RAW_AT(-1.0,  1.0)).y : 0.0);
       drop = nb1Orph * oW0;
     }
     vec4 diffSec = nb1 * oR * (1.0 - abs(FLAG(res, BIT_SEC) - FLAG(oInfo, BIT_SEC)));
@@ -150,10 +148,10 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
       ph26 *= (1.0 - oR) * (1.0 - runLive);
       if (dot(ph26, vec4(1.0)) > 0.5)
       {
-        vec4 wA = (ph26.y + ph26.w > 0.5) ? p0ActiveCut(W0_AT(-1.0, -1.0)) : vec4(0.0);
-        vec4 wC = (ph26.x + ph26.z > 0.5) ? p0ActiveCut(W0_AT( 1.0, -1.0)) : vec4(0.0);
-        vec4 wI = (ph26.y + ph26.w > 0.5) ? p0ActiveCut(W0_AT( 1.0,  1.0)) : vec4(0.0);
-        vec4 wG = (ph26.x + ph26.z > 0.5) ? p0ActiveCut(W0_AT(-1.0,  1.0)) : vec4(0.0);
+        vec4 wA = (ph26.y + ph26.w > 0.5) ? tombActive(INFO_RAW_AT(-1.0, -1.0)) : vec4(0.0);
+        vec4 wC = (ph26.x + ph26.z > 0.5) ? tombActive(INFO_RAW_AT( 1.0, -1.0)) : vec4(0.0);
+        vec4 wI = (ph26.y + ph26.w > 0.5) ? tombActive(INFO_RAW_AT( 1.0,  1.0)) : vec4(0.0);
+        vec4 wG = (ph26.x + ph26.z > 0.5) ? tombActive(INFO_RAW_AT(-1.0,  1.0)) : vec4(0.0);
         vec4 hadRunP0 = vec4(max(wC.x, wG.x), max(wA.y, wI.y), max(wC.z, wG.z), max(wA.w, wI.w));
         res *= 1.0 - ph26 * hadRunP0;
       }
