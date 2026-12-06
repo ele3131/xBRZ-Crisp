@@ -32,12 +32,16 @@ float sdCornerArc(float cpx, float cpy, float r, vec2 sc, float scA)
   return dSrc * (scA * 1.4142135623730951) * invG;
 }
 
-// Exact C1 strictly convex parabola y(t) = 0.5 * (1 - t^2) for flat (m=0) -> 2:1 -> 45-deg (m=-1).
-float sdParab21(float cpx, float cpy, vec2 sc, float scA)
+// Unified exact C1 strictly convex quadratic y(t) = 0.5 - (k + c2*t)*t, t = clamp(cpx + 0.5, 0, 1):
+//   (k=0.0,  c2=0.5)   : flat (0) -> 45-deg (-1)  [BIT_ARC21, BIT_ARC45_H/V]
+//   (k=0.25, c2=0.25)  : 3:1/4:1 (-0.25) -> 45-deg (-0.75) [BIT_KNEE21]
+//   (k=0.0,  c2=1/6)   : flat (0) -> 3:1 (-1/3) thin sliver [BIT_ARC31]
+float sdQuad(float cpx, float cpy, float k, float c2, vec2 sc, float scA)
 {
   float tv = clamp(cpx + 0.5, 0.0, 1.0);
-  float yc = 0.5 * (1.0 - tv * tv);
-  return (cpy - yc) * scA * inversesqrt((tv * sc.y) * (tv * sc.y) + sc.x * sc.x);
+  float yc = 0.5 - (k + c2 * tv) * tv;
+  float sl = k + 2.0 * c2 * tv;
+  return (cpy - yc) * scA * inversesqrt((sl * sc.y) * (sl * sc.y) + sc.x * sc.x);
 }
 
 void main()
@@ -173,28 +177,42 @@ void main()
 
   // Exact smoothstep(-INV_SQRT2, INV_SQRT2, d_raw): d is already multiplied by INV_SQRT2.
   MP vec4 t = isCut * clamp(d + 0.5, 0.0, 1.0);
-  // sdCornerArc * scArc <= d_lin always; for BIT_ARC21 (word >= 181), dp > -0.5 implies d_lin > -1.0;
-  // for BIT_ARC45_H/V (word >= 133, SH==0 && ST==0), sdParab21 curves flat -> 45-deg chord ends.
+  // Unified C1 quadratic curves (all have word > 127.5): BIT_ARC21, BIT_KNEE21, BIT_ARC31, BIT_ARC45_H/V.
   bool mayParab = hasHiFlags && any(greaterThan(rawInfo, vec4(127.5 / 255.0)));
   MP vec4 actParab = vec4(0.0);
   MP vec4 parabH = vec4(0.0);
+  MP vec4 parabK = vec4(0.0);
+  MP vec4 parabC2 = vec4(0.0);
   MP float nParab = 0.0;
   if (mayParab)
   {
 #if __VERSION__ >= 300
+    MP vec4 isBl1 = vec4(equal(blU, uvec4(1u)));
+    MP vec4 isBl2 = vec4(equal(blU, uvec4(2u)));
     MP vec4 isNoSlp = vec4(equal(iw & uvec4(80u), uvec4(0u)));
-    MP vec4 act21 = (1.0 - isNoSlp) * vec4(equal(iw & uvec4(164u), uvec4(164u))) * vec4(greaterThan(d, vec4(-1.0)));
+    MP vec4 has164 = vec4(equal(iw & uvec4(164u), uvec4(164u)));
+    MP vec4 act21 = (1.0 - isNoSlp) * isBl1 * has164 * vec4(greaterThan(d, vec4(-1.0)));
+    MP vec4 actKn21 = (1.0 - isNoSlp) * isBl2 * has164 * vec4(greaterThan(d, vec4(-1.0)));
+    MP vec4 actArc31 = (1.0 - isNoSlp) * isTip * has164;
     MP vec4 act45H = isNoSlp * vec4(equal(iw & uvec4(164u), uvec4(132u)));
-    MP vec4 act45V = isNoSlp * vec4(equal(iw & uvec4(164u), uvec4(164u)));
+    MP vec4 act45V = isNoSlp * has164;
 #else
+    MP vec4 isBl1 = vec4(equal(blendResult, vec4(1.0)));
+    MP vec4 isBl2 = vec4(equal(blendResult, vec4(2.0)));
     MP vec4 isNoSlp = (1.0 - haveShallowLine) * (1.0 - haveSteepLine);
     MP vec4 fL3 = FLAG(info, BIT_LONG3), fL4 = FLAG(info, BIT_LONG4);
-    MP vec4 act21 = (1.0 - isNoSlp) * doLineBlend * fL3 * fL4 * vec4(greaterThan(d, vec4(-1.0)));
+    MP vec4 has164 = doLineBlend * fL3 * fL4;
+    MP vec4 act21 = (1.0 - isNoSlp) * isBl1 * has164 * vec4(greaterThan(d, vec4(-1.0)));
+    MP vec4 actKn21 = (1.0 - isNoSlp) * isBl2 * has164 * vec4(greaterThan(d, vec4(-1.0)));
+    MP vec4 actArc31 = (1.0 - isNoSlp) * isTip * has164;
     MP vec4 act45H = isNoSlp * doLineBlend * (1.0 - fL3) * fL4;
-    MP vec4 act45V = isNoSlp * doLineBlend * fL3 * fL4;
+    MP vec4 act45V = isNoSlp * has164;
 #endif
-    actParab = act21 + act45H + act45V;
-    parabH = act21 * haveShallowLine + act45H;
+    MP vec4 actP0 = act21 + act45H + act45V;
+    actParab = actP0 + actKn21 + actArc31;
+    parabH = (act21 + actKn21 + actArc31) * haveShallowLine + act45H;
+    parabK = 0.25 * actKn21;
+    parabC2 = 0.5 * actP0 + 0.25 * actKn21 + (1.0 / 6.0) * actArc31;
     nParab = dot(actParab, vec4(1.0));
   }
   if (dot(t, vec4(1.0)) <= 0.0057 && nParab < 0.5)
@@ -204,8 +222,6 @@ void main()
   }
 
   // Zero-neighbor-fetch C1 curves on surviving corners only:
-  // plain bevels (doLineBlend == 0), isolated flat-wall 45-deg corners (BIT_ARC45),
-  // flat -> 45-deg -> 45-deg chord ends (BIT_ARC45_H/V), and flat -> 2:1 -> 45-deg curves (BIT_ARC21).
   MP vec4 isSurv = vec4(greaterThan(t, vec4(0.0)));
   MP vec4 act45 = vec4(0.0);
   if (hasHiFlags)
@@ -248,16 +264,16 @@ void main()
       float cpy = dot(isSh ? py : px, actParab);
       bool isH = dot(vec4(1.0, 0.0, 1.0, 0.0), actParab) > 0.5;
       vec2 sc = (isH == isSh) ? scale : scale.yx;
-      float d1 = sdParab21(cpx, cpy, sc, scArea);
+      float d1 = sdQuad(cpx, cpy, dot(parabK, actParab), dot(parabC2, actParab), sc, scArea);
       d = mix(d, vec4(d1), actParab);
     }
     else
     {
       vec2 sc_x = scale, sc_y = scale.yx;
-      if (actParab.x > 0.5) d.x = parabH.x > 0.5 ? sdParab21(px.x, py.x, sc_x, scArea) : sdParab21(py.x, px.x, sc_y, scArea);
-      if (actParab.y > 0.5) d.y = parabH.y > 0.5 ? sdParab21(px.y, py.y, sc_y, scArea) : sdParab21(py.y, px.y, sc_x, scArea);
-      if (actParab.z > 0.5) d.z = parabH.z > 0.5 ? sdParab21(px.z, py.z, sc_x, scArea) : sdParab21(py.z, px.z, sc_y, scArea);
-      if (actParab.w > 0.5) d.w = parabH.w > 0.5 ? sdParab21(px.w, py.w, sc_y, scArea) : sdParab21(py.w, px.w, sc_x, scArea);
+      if (actParab.x > 0.5) d.x = parabH.x > 0.5 ? sdQuad(px.x, py.x, parabK.x, parabC2.x, sc_x, scArea) : sdQuad(py.x, px.x, parabK.x, parabC2.x, sc_y, scArea);
+      if (actParab.y > 0.5) d.y = parabH.y > 0.5 ? sdQuad(px.y, py.y, parabK.y, parabC2.y, sc_y, scArea) : sdQuad(py.y, px.y, parabK.y, parabC2.y, sc_x, scArea);
+      if (actParab.z > 0.5) d.z = parabH.z > 0.5 ? sdQuad(px.z, py.z, parabK.z, parabC2.z, sc_x, scArea) : sdQuad(py.z, px.z, parabK.z, parabC2.z, sc_y, scArea);
+      if (actParab.w > 0.5) d.w = parabH.w > 0.5 ? sdQuad(px.w, py.w, parabK.w, parabC2.w, sc_y, scArea) : sdQuad(py.w, px.w, parabK.w, parabC2.w, sc_x, scArea);
     }
     t = isCut * clamp(d + 0.5, 0.0, 1.0);
   }

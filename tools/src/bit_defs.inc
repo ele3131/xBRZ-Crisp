@@ -14,6 +14,8 @@
 #define BIT_ARC45       32.0
 #define BIT_ARC45_H     128.0
 #define BIT_ARC45_V     160.0
+#define BIT_ARC31       129.0  // +1 (BLEND=3) + 128 on 3:1 thin sliver (BLEND=2, L3=1, L4=0): flat -> 3:1 C1 parabola
+#define BIT_KNEE21      161.0  // +1 (BLEND=2) + 160 on pure 2:1: 3:1/4:1 -> 2:1 -> 45-deg C1 shoulder knee
 #define BIT_TOMB_ACTIVE 32.0
 #define BIT_ARC21       160.0
 #define BIT_STEEP       64.0

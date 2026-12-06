@@ -44,6 +44,17 @@ vec2 stepSide(vec3 X, vec3 Y, vec2 row1, vec2 row2, vec2 a, vec2 n, bool skipFir
   Walk w = Walk(0.0, true, true, true, X.x <= XBRZ_DARK, X, X, X, 0.0);
   for (int k = 0; k < 7; k++) { if (!walkCell(w, X, Y, row1 - float(k) * a, n, k == 0, k == 0 && skipFirst)) break; }
   float n1 = w.n;
+  if (n1 >= 7.0 && w.nu && !w.thin)
+  {
+    for (int k = 7; k < 11; k++) { if (!walkCell(w, X, Y, row1 - float(k) * a, n, false, false)) break; }
+    n1 = w.n;
+  }
+  if (n1 >= 5.0 && n1 <= 10.0 && w.nu && !w.thin)
+  {
+    vec2 pEnd = row1 - n1 * a;
+    if (sameTone(at(pEnd), Y) && sameTone(at(pEnd - n), X))
+      n1 = floor((n1 + 1.0) * 0.5);
+  }
   if (n1 < 2.0 || n1 > 6.0 || !(w.nu || (w.thin && (w.fu || (w.dk && w.nt < 2.5))))) return vec2(0.0);
   w.n = 0.0;
   for (int k = 1; k < 8; k++) { if (w.n > n1 + 1.5 || !walkCell(w, X, Y, row2 + float(k) * a, n, false, false)) break; }

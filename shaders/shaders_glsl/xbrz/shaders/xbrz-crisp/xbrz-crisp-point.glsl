@@ -746,6 +746,23 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
                || ((r.y + r.z) == BLEND_NORMAL && min(oA.x, oB.x) < 0.20 && dOSq >= SQ255(XBRZ_DIAG) && dFkSq >= SQ255(64.0) && dFkSq <= SQ255(XBRZ_DIAG));
       if (big3 && sDiag.x + sqrt(dOSq) > 1.15 * sDiag.y) r = ivec4(BLEND_NONE);
     }
+    else if ((r.x == BLEND_NORMAL && r.w == BLEND_NORMAL && dJgSq > dFkSq && dFkSq >= SQ255(44.0))
+          || (r.y == BLEND_NORMAL && r.z == BLEND_NORMAL && dFkSq > dJgSq && dJgSq >= SQ255(44.0)))
+    {
+      // Shaded 2-pixel wall T-junction: one side of the 2x2 is a shaded wall (< 30) while all three
+      // other sides are strong edges (>= 60) wider than the winning diagonal (true off-ramp 3-region
+      // junction, never a high-contrast diagonal edge), and outer 4x4 weights let a worse, hue-distinct
+      // diagonal (hue-weighted >= 60) win weakly (BLEND_NORMAL).
+      vec3 dw = (r.x == BLEND_NORMAL) ? (kg - kj) : (kf - kk);
+      float dWinSq = (r.x == BLEND_NORMAL) ? dJgSq : dFkSq;
+      if (dw.x * dw.x + 1.44 * (dw.y * dw.y + dw.z * dw.z) >= SQ255(60.0))
+      {
+        float s0 = distSqY(kf, kg), s1 = distSqY(kf, kj), s2 = distSqY(kj, kk), s3 = distSqY(kg, kk);
+        float m01 = min(s0, s1), M01 = max(s0, s1), m23 = min(s2, s3), M23 = max(s2, s3);
+        float minS = min(m01, m23), secS = min(max(m01, m23), min(M01, M23));
+        if (minS < SQ255(30.0) && secS >= max(SQ255(60.0), dWinSq)) r = ivec4(BLEND_NONE);
+      }
+    }
     bool eqFK = eq(kf, kk), eqGJ = eq(kg, kj);
     bool isChecker = eqFK && eqGJ && !eqFG;
     // 31. an exact tie between two diagonals of one color each

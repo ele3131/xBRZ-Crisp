@@ -217,6 +217,8 @@ vec4 geomRamp4(vec4 a2, vec4 b2, vec4 c2, float relLim, float absLim255)
 #define BIT_ARC45       32.0
 #define BIT_ARC45_H     128.0
 #define BIT_ARC45_V     160.0
+#define BIT_ARC31       129.0  // +1 (BLEND=3) + 128 on 3:1 thin sliver (BLEND=2, L3=1, L4=0): flat -> 3:1 C1 parabola
+#define BIT_KNEE21      161.0  // +1 (BLEND=2) + 160 on pure 2:1: 3:1/4:1 -> 2:1 -> 45-deg C1 shoulder knee
 #define BIT_TOMB_ACTIVE 32.0
 #define BIT_ARC21       160.0
 #define BIT_STEEP       64.0
@@ -511,6 +513,17 @@ vec2 stepSide(vec3 X, vec3 Y, vec2 row1, vec2 row2, vec2 a, vec2 n, bool skipFir
   Walk w = Walk(0.0, true, true, true, X.x <= XBRZ_DARK, X, X, X, 0.0);
   for (int k = 0; k < 7; k++) { if (!walkCell(w, X, Y, row1 - float(k) * a, n, k == 0, k == 0 && skipFirst)) break; }
   float n1 = w.n;
+  if (n1 >= 7.0 && w.nu && !w.thin)
+  {
+    for (int k = 7; k < 11; k++) { if (!walkCell(w, X, Y, row1 - float(k) * a, n, false, false)) break; }
+    n1 = w.n;
+  }
+  if (n1 >= 5.0 && n1 <= 10.0 && w.nu && !w.thin)
+  {
+    vec2 pEnd = row1 - n1 * a;
+    if (sameTone(at(pEnd), Y) && sameTone(at(pEnd - n), X))
+      n1 = floor((n1 + 1.0) * 0.5);
+  }
   if (n1 < 2.0 || n1 > 6.0 || !(w.nu || (w.thin && (w.fu || (w.dk && w.nt < 2.5))))) return vec2(0.0);
   w.n = 0.0;
   for (int k = 1; k < 8; k++) { if (w.n > n1 + 1.5 || !walkCell(w, X, Y, row2 + float(k) * a, n, false, false)) break; }

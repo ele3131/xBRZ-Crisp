@@ -158,6 +158,8 @@ vec2 coord = vec2(0.0), ocoord = vec2(0.0);
 #define BIT_ARC45       32.0
 #define BIT_ARC45_H     128.0
 #define BIT_ARC45_V     160.0
+#define BIT_ARC31       129.0  // +1 (BLEND=3) + 128 on 3:1 thin sliver (BLEND=2, L3=1, L4=0): flat -> 3:1 C1 parabola
+#define BIT_KNEE21      161.0  // +1 (BLEND=2) + 160 on pure 2:1: 3:1/4:1 -> 2:1 -> 45-deg C1 shoulder knee
 #define BIT_TOMB_ACTIVE 32.0
 #define BIT_ARC21       160.0
 #define BIT_STEEP       64.0
@@ -1883,15 +1885,45 @@ vec4 tagArc21(vec4 res, vec4 samePair, TagXY txy)
     {
       ensureDiagInfo();
       vec4 wDiagSh = vec4(gIC.z, gII.w, gIG.x, gIA.y);
-      vec4 shOk = shPre * (1.0 - isShLine(wDiagSh));
+      vec4 hasDiagSh = isShLine(wDiagSh);
+      vec4 shOk = shPre * (1.0 - hasDiagSh);
       vec4 wDiagSt = vec4(gIG.z, gIA.w, gIC.x, gII.y);
-      vec4 stOk = stPre * (1.0 - isStLine(wDiagSt));
+      vec4 hasDiagSt = isStLine(wDiagSt);
+      vec4 stOk = stPre * (1.0 - hasDiagSt);
       // Suppress BIT_ARC21 on asymmetric 2-color 1px parallel 2:1 bands (where opposite corner on same pixel stays straight)
       vec4 symBand = samePair * samePair.zwxy;
       shOk *= 1.0 - symBand * c21Sh.zwxy * (1.0 - shOk.zwxy);
       stOk *= 1.0 - symBand * c21St.zwxy * (1.0 - stOk.zwxy);
       res += BIT_ARC21 * (shOk + stOk);
+      // Strictly monotonic C1 shoulder knee: 3:1/4:1 (-0.33/-0.25) -> 2:1 (-0.25..-0.75) -> 45-deg (-1.0)
+      vec4 hasLongSh = hasDiagSh * max(FLAG(wDiagSh, BIT_LONG3), FLAG(wDiagSh, BIT_LONG4));
+      vec4 hasLongSt = hasDiagSt * max(FLAG(wDiagSt, BIT_LONG3), FLAG(wDiagSt, BIT_LONG4));
+      vec4 shKn = shPre * samePair * hasLongSh * (1.0 - shOk);
+      vec4 stKn = stPre * samePair * hasLongSt * (1.0 - stOk);
+      shKn *= 1.0 - symBand * c21Sh.zwxy * (1.0 - shKn.zwxy);
+      stKn *= 1.0 - symBand * c21St.zwxy * (1.0 - stKn.zwxy);
+      res += BIT_KNEE21 * (shKn + stKn);
     }
+  }
+  // C1 flat -> 3:1 thin-sliver parabola (BLEND=2, L3=1, L4=0 -> BLEND=3, L4=1) when flat-side wall is uncut
+  vec4 thin3 = float(XBRZ_MINC > 0.0) * vec4(equal(BLEND(res), vec4(2.0))) * FLAG(res, BIT_LINE) * FLAG(res, BIT_LONG3) * (1.0 - FLAG(res, BIT_LONG4));
+  if (dot(thin3, vec4(1.0)) > 0.5)
+  {
+    ensureCardInfo();
+    ensureDiagInfo();
+    vec4 t3Sh = thin3 * FLAG(res, BIT_SHALLOW) * (1.0 - FLAG(res, BIT_STEEP));
+    vec4 t3St = thin3 * FLAG(res, BIT_STEEP)   * (1.0 - FLAG(res, BIT_SHALLOW));
+    vec4 flatNbrH = vec4(gIF.x, gIH.y, gID.z, gIB.w);
+    vec4 flatNbrV = vec4(gIH.x, gID.y, gIB.z, gIF.w);
+    vec4 diagFlatH = vec4(gIC.w, gII.x, gIG.y, gIA.z);
+    vec4 diagFlatV = vec4(gIG.y, gIA.z, gIC.w, gII.x);
+    vec4 ok3Sh = t3Sh * (1.0 - cut4(res.yzwx) * (1.0 - t3St.yzwx))
+               * vec4(lessThan(vec4(sFSq, sHSq, sDSq, sBSq), vec4(SQ255(XBRZ_SAME_M))))
+               * (1.0 - cut4(flatNbrH)) * (1.0 - cut4(cardOppV(gIB, gID, gIF, gIH))) * (1.0 - cut4(diagFlatH));
+    vec4 ok3St = t3St * (1.0 - cut4(res.wxyz) * (1.0 - t3Sh.wxyz))
+               * vec4(lessThan(vec4(sHSq, sDSq, sBSq, sFSq), vec4(SQ255(XBRZ_SAME_M))))
+               * (1.0 - cut4(flatNbrV)) * (1.0 - cut4(cardOppH(gIB, gID, gIF, gIH))) * (1.0 - cut4(diagFlatV));
+    res += BIT_ARC31 * (ok3Sh + ok3St);
   }
   return res;
 }
