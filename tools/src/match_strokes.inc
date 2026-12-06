@@ -98,11 +98,6 @@ vec4 domes43(vec4 lost)
 
 // ---- Rule 44: the end of a dark 1-pixel stroke ----
 #define XBRZ_END44 100.0
-float far44(vec3 E, float lE, vec2 o)
-{
-  vec3 q = diagColor(o);
-  return float(distSqY(E, q) >= SQ255(XBRZ_END44) && q.x >= lE + 0.15);
-}
 vec4 strokeEnd44(vec4 res)
 {
   vec4 sSq = vec4(sBSq, sFSq, sHSq, sDSq);
@@ -119,7 +114,9 @@ vec4 strokeEnd44(vec4 res)
   if (dot(E.yz, E.yz) >= SQ255(50.0)
       || cTip.x < lE + 0.15 || cU.x < lE + 0.15 || cMU.x < lE + 0.15)
     return res;
-  if (far44(E, lE, v + u) < 0.5 || far44(E, lE, v - u) < 0.5 || far44(E, lE, u - v) < 0.5 || far44(E, lE, -u - v) < 0.5)
+  ensureDiagColor();
+  if (min(min(distSqY(E, gCA), distSqY(E, gCC)), min(distSqY(E, gCG), distSqY(E, gCI))) < SQ255(XBRZ_END44)
+      || min(min(gCA.x, gCC.x), min(gCG.x, gCI.x)) < lE + 0.15)
     return res;
   if (min(distSqY(cTip, cU), min(distSqY(cTip, cMU), distSqY(cU, cMU))) >= SQ255(60.0)
       && withinY255(E, at3(2.0 * v), XBRZ_SAME_M)
@@ -132,8 +129,8 @@ vec4 strokeEnd44(vec4 res)
     if (BLEND(dot(res, m)) > 0.5) continue;
     vec2 k1 = c - v, k2 = 2.0 * c + v;
     vec4 wG = diagInfo(c);
-    if ((withinY255(E, at3(k1), XBRZ_SAME_M) && BLEND(dot(wG, vtxCorner(-c - 2.0 * v))) > 0.5)
-        || (withinY255(E, at3(k2), XBRZ_SAME_M) && BLEND(dot(wG, vtxCorner(c + 2.0 * v))) > 0.5)) continue;
+    if ((BLEND(dot(wG, vtxCorner(-c - 2.0 * v))) > 0.5 && withinY255(E, at3(k1), XBRZ_SAME_M))
+        || (BLEND(dot(wG, vtxCorner(c + 2.0 * v))) > 0.5 && withinY255(E, at3(k2), XBRZ_SAME_M))) continue;
     res = mix(res, vec4(wordPlain(pickCornerSec(c))), m);
   }
   return res;
@@ -141,17 +138,16 @@ vec4 strokeEnd44(vec4 res)
 
 // ---- Rule 49: a 1-pixel diagonal bar ----
 #define XBRZ_BAR49 60.0
-vec2 barEnd0(vec3 E, out vec3 dA, out vec3 dC, out vec3 dI, out vec3 dG)
+vec2 barEnd0(vec3 E)
 {
-  dA = diagColor(vec2(-1.0, -1.0)); dC = diagColor(vec2(1.0, -1.0));
-  dI = diagColor(vec2( 1.0,  1.0)); dG = diagColor(vec2(-1.0, 1.0));
+  ensureDiagColor();
   float n = 0.0;
   vec2 c = vec2(0.0);
   vec3 Ccol = E;
-  if (withinY255(E, dA, XBRZ_BAR49)) { n += 1.0; c = vec2(-1.0, -1.0); Ccol = dA; }
-  if (withinY255(E, dC, XBRZ_BAR49)) { n += 1.0; if (n > 1.5) return vec2(0.0); c = vec2( 1.0, -1.0); Ccol = dC; }
-  if (withinY255(E, dI, XBRZ_BAR49)) { n += 1.0; if (n > 1.5) return vec2(0.0); c = vec2( 1.0,  1.0); Ccol = dI; }
-  if (withinY255(E, dG, XBRZ_BAR49)) { n += 1.0; if (n > 1.5) return vec2(0.0); c = vec2(-1.0,  1.0); Ccol = dG; }
+  if (withinY255(E, gCA, XBRZ_BAR49)) { n += 1.0; c = vec2(-1.0, -1.0); Ccol = gCA; }
+  if (withinY255(E, gCC, XBRZ_BAR49)) { n += 1.0; if (n > 1.5) return vec2(0.0); c = vec2( 1.0, -1.0); Ccol = gCC; }
+  if (withinY255(E, gCI, XBRZ_BAR49)) { n += 1.0; if (n > 1.5) return vec2(0.0); c = vec2( 1.0,  1.0); Ccol = gCI; }
+  if (withinY255(E, gCG, XBRZ_BAR49)) { n += 1.0; if (n > 1.5) return vec2(0.0); c = vec2(-1.0,  1.0); Ccol = gCG; }
   if (n < 0.5 || !withinY255(E, Ccol, XBRZ_SAME_M)) return vec2(0.0);
   float lE = E.x, l1 = (c.x > 0.0 ? nF.x : nD.x), l2 = (c.y > 0.0 ? nH.x : nB.x);
   if ((lE - l1) * (lE - l2) <= 0.0) return vec2(0.0);
@@ -212,11 +208,12 @@ vec4 apex41(vec4 res, vec4 pairSq, vec4 minCornerSq)
                      max(validG4.z * pB.w, validG4.w * pA.z),
                      max(validG4.w * pB.x, validG4.x * pA.w));
   if (dot(colEdge + g4Edge, vec4(1.0)) < 0.5) return res;
-  bool sA = withinY255(nE, diagColor(vec2(-1.0, -1.0)), XBRZ_SAME_M);
-  bool sI = withinY255(nE, diagColor(vec2( 1.0,  1.0)), XBRZ_SAME_M);
+  ensureDiagColor();
+  bool sA = withinY255(nE, gCA, XBRZ_SAME_M);
+  bool sI = withinY255(nE, gCI, XBRZ_SAME_M);
   if (sA == sI) return res;
-  bool sC = withinY255(nE, diagColor(vec2( 1.0, -1.0)), XBRZ_SAME_M);
-  bool sG = withinY255(nE, diagColor(vec2(-1.0,  1.0)), XBRZ_SAME_M);
+  bool sC = withinY255(nE, gCC, XBRZ_SAME_M);
+  bool sG = withinY255(nE, gCG, XBRZ_SAME_M);
   if (sC == sG) return res;
   vec4 l45 = is21 * (1.0 - f16) * (1.0 - f64);
   vec4 v45 = vec4(float(sG && sI && !sA && !sC), float(sA && sG && !sC && !sI),
@@ -452,17 +449,16 @@ vec4 applyRule49(vec4 res, vec4 res0, vec4 pairSq, float minSideSq, float maxSid
   vec3 E = nE;
   if (minSideSq >= SQ255(XBRZ_BAR49))
   {
-    vec3 dA, dC, dI, dG;
-    vec2 c = barEnd0(E, dA, dC, dI, dG);
+    vec2 c = barEnd0(E);
     if (c != vec2(0.0))
     {
       vec2 s1 = vec2(c.x, -c.y), s2 = vec2(-c.x, c.y), e = -c;
       vec4 m1 = vtxCorner(s1), m2 = vtxCorner(s2), me = vtxCorner(e);
       vec3 R1 = e.x > 0.0 ? nF : nD, R2 = e.y > 0.0 ? nH : nB;
       vec3 C1 = c.x > 0.0 ? nF : nD, C2 = c.y > 0.0 ? nH : nB;
-      vec3 cS1 = s1.y < 0.0 ? (s1.x < 0.0 ? dA : dC) : (s1.x < 0.0 ? dG : dI);
-      vec3 cS2 = s2.y < 0.0 ? (s2.x < 0.0 ? dA : dC) : (s2.x < 0.0 ? dG : dI);
-      vec3 cE  = e.y  < 0.0 ? (e.x  < 0.0 ? dA : dC) : (e.x  < 0.0 ? dG : dI);
+      vec3 cS1 = s1.y < 0.0 ? (s1.x < 0.0 ? gCA : gCC) : (s1.x < 0.0 ? gCG : gCI);
+      vec3 cS2 = s2.y < 0.0 ? (s2.x < 0.0 ? gCA : gCC) : (s2.x < 0.0 ? gCG : gCI);
+      vec3 cE  = e.y  < 0.0 ? (e.x  < 0.0 ? gCA : gCC) : (e.x  < 0.0 ? gCG : gCI);
       bool plug = dot(pairSq, me) < SQ255(XBRZ_SAME_M)
                && !withinY255(R1, C1, XBRZ_SAME_M) && !withinY255(R1, C2, XBRZ_SAME_M)
                && !withinY255(R2, C1, XBRZ_SAME_M) && !withinY255(R2, C2, XBRZ_SAME_M);

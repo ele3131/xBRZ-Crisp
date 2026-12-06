@@ -9,6 +9,15 @@ bool keptWhole(vec2 n)
   vec4 w0 = W0_AT(n.x, n.y);
   return dot(cut4(w0) * vec4(lessThan(BLEND(w0), vec4(3.0))) * FLAG(w0, BIT_LINE), vec4(1.0)) > 0.5;
 }
+bool keptWholeCached(vec2 n, inout vec4 kwCache)
+{
+  vec4 km = vec4(n.y < -0.5, n.x > 0.5, n.y > 0.5, n.x < -0.5);
+  float cached = dot(kwCache, km);
+  if (cached > -0.5) return cached > 0.5;
+  bool v = keptWhole(n);
+  kwCache = mix(kwCache, vec4(float(v)), km);
+  return v;
+}
 #define XBRZ_STEP38 0.5
 vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
 {
@@ -24,6 +33,12 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
   vec4 jm45 = cut4(res) * is45_38 * vec4(greaterThanEqual(pairSq, vec4(SQ255(40.0))));
   vec4 jm21 = cut4(res) * is21_38 * vec4(greaterThan(pairSq, vec4(SQ255(XBRZ_JUNC4))));
   if (dot(max(max(jm, jmL90), max(jm45, jm21)), vec4(1.0)) < 0.5) return res;
+  ensureCardInfo();
+  jmL90 *= gNoCardVtx; jm45 *= gNoCardVtx; jm21 *= gNoCardVtx;
+  if (dot(max(max(jm, jmL90), max(jm45, jm21)), vec4(1.0)) < 0.5) return res;
+  ensureDiagInfo();
+  ensureDiagColor();
+  vec4 kwCache = vec4(-1.0);
   vec3 E = nE;
   for (int i = 0; i < 4; i++)
   {
@@ -40,15 +55,13 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
     float dXMinSq = min(dEXSq, min(dChXSq, dCvXSq));
     float wx = dot(diagInfo(c), vtxCorner(-c));
     float wc = dot(res, m);
-    bool noCardVtx = BLEND(dot(cardInfo(vec2(c.x, 0.0)), vtxCorner(vec2(-c.x, c.y)))) < 0.5
-                  && BLEND(dot(cardInfo(vec2(0.0, c.y)), vtxCorner(vec2(c.x, -c.y)))) < 0.5;
     float wd1 = dot(diagInfo(vec2(c.x, -c.y)), m);
     float wd2 = dot(diagInfo(vec2(-c.x, c.y)), m);
     bool noDiagLine = !(BLEND(wd1) > 0.5 && FLAG(wd1, BIT_LINE) > 0.5)
                    && !(BLEND(wd2) > 0.5 && FLAG(wd2, BIT_LINE) > 0.5);
     bool noWxLine = !(BLEND(wx) > 0.5 && FLAG(wx, BIT_LINE) > 0.5);
     // 90-deg straight-wall strong L-corner bitten by a 45-deg cut across two mismatched outer walls
-    if (doL90 && dXMinSq >= SQ255(XBRZ_JUNC4) && noCardVtx && BLEND(wd1) < 0.5 && BLEND(wd2) < 0.5
+    if (doL90 && dXMinSq >= SQ255(XBRZ_JUNC4) && BLEND(wd1) < 0.5 && BLEND(wd2) < 0.5
         && sideSq(vec2(-c.x, 0.0)) < SQ255(XBRZ_SAME_M) && sideSq(vec2(0.0, -c.y)) < SQ255(XBRZ_SAME_M)
         && withinY255(Ch, diagColor(vec2(c.x, -c.y)), XBRZ_SAME_M)
         && withinY255(Cv, diagColor(vec2(-c.x, c.y)), XBRZ_SAME_M))
@@ -58,13 +71,13 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
     }
     // Unified 45-deg junction guard: chaotic 4-color junction (all 6 pairs >= 60, blocked or isolated)
     // or isolated 45-deg cut beside a Rule-2 keptWhole neighbor against a straight wall (X~Cv or X~Ch).
-    if (do45 && noWxLine && noCardVtx)
+    if (do45 && noWxLine)
     {
       float min6Sq = min(min(dot(minCornerSq, m), dot(pairSq, m)), dXMinSq);
       bool chaotic4 = min6Sq >= SQ255(60.0) && (FLAG(dot(w0, m), BIT_BLOCKED) > 0.5 || noDiagLine);
       bool kwWall = noDiagLine
-                 && ((dChXSq >= SQ255(40.0) && dCvXSq < SQ255(40.0) && keptWhole(vec2(c.x, 0.0)))
-                  || (dCvXSq >= SQ255(40.0) && dChXSq < SQ255(40.0) && keptWhole(vec2(0.0, c.y))));
+                 && ((dChXSq >= SQ255(40.0) && dCvXSq < SQ255(40.0) && keptWholeCached(vec2(c.x, 0.0), kwCache))
+                  || (dCvXSq >= SQ255(40.0) && dChXSq < SQ255(40.0) && keptWholeCached(vec2(0.0, c.y), kwCache)));
       if (chaotic4 || kwWall)
       {
         res = mix(res, vec4(0.0), m);
@@ -73,7 +86,7 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
     }
     // Unified 2:1 junction guard: drop wrong-color 2:1 painting an uncut long-edge neighbor (ePaintsNbr),
     // or an isolated uncontinued 2:1 ramp at a 4-color junction (!othCont && noDiagLine).
-    if (do21 && dXMinSq > SQ255(39.0) && noWxLine && noCardVtx)
+    if (do21 && dXMinSq > SQ255(39.0) && noWxLine)
     {
       vec2 nbrOff, othOff, pOff, qOff;
       slope21Offsets(i, FLAG(wc, BIT_SHALLOW) > 0.5, nbrOff, othOff);
@@ -97,7 +110,7 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
     float lo5Sq = min(min(c.x > 0.0 ? sFSq : sDSq, c.y > 0.0 ? sHSq : sBSq), dXMinSq);
     if (lo5Sq <= SQ255(XBRZ_JUNC4) || dot(pairSq, m) < min((XBRZ_STEP38 * XBRZ_STEP38) * lo5Sq, SQ255(50.0))) continue;
     if (BLEND(wx) < 0.5) continue;
-    if (!keptWhole(vec2(c.x, 0.0)) && !keptWhole(vec2(0.0, c.y))) continue;
+    if (!keptWholeCached(vec2(c.x, 0.0), kwCache) && !keptWholeCached(vec2(0.0, c.y), kwCache)) continue;
     if ((withinY255(diagColor(vec2(c.x, -c.y)), Ch, XBRZ_SAME_M) && withinY255(toYCbCr(P(0.0, 2.0 * c.y)), Cv, XBRZ_SAME_M))
         || (withinY255(diagColor(vec2(-c.x, c.y)), Cv, XBRZ_SAME_M) && withinY255(toYCbCr(P(2.0 * c.x, 0.0)), Ch, XBRZ_SAME_M)))
       continue;
@@ -147,9 +160,7 @@ vec4 pruneSolitaryNorm(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSideSq)
         continue;
       }
     }
-    bool noCardVtx = BLEND(dot(cardInfo(vec2(c.x, 0.0)), vtxCorner(vec2(-c.x, c.y)))) < 0.5
-                  && BLEND(dot(cardInfo(vec2(0.0, c.y)), vtxCorner(vec2(c.x, -c.y)))) < 0.5;
-    if (!noCardVtx) continue;
+    if (dot(gNoCardVtx, m) < 0.5) continue;
     bool sXCh = withinY255(X, Ch, XBRZ_SAME_M), sXCv = withinY255(X, Cv, XBRZ_SAME_M);
     bool uni = pSq < SQ255(XBRZ_SAME_M) && BLEND(wx) < 0.5 && sXCh && sXCv;
     if (uni) validUni += m;
@@ -162,17 +173,14 @@ vec4 pruneSolitaryNorm(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSideSq)
   }
   drop1 *= 1.0 - candTip * vec4(greaterThan(validUni.wxyz + validUni.yzwx, vec4(0.5)));
   res *= 1.0 - drop1;
-  isNorm = vec4(equal(BLEND(res), vec4(1.0))) * (1.0 - FLAG(res, BIT_LINE));
+  isNorm = vec4(equal(BLEND(res), vec4(1.0))) * (1.0 - FLAG(res, BIT_LINE))
+         * gNoCardVtx * vec4(lessThan(cut4(res).wxyz + cut4(res).yzwx, vec4(0.5)));
   if (dot(isNorm, vec4(1.0)) < 0.5) return res;
-  vec4 adjCut = cut4(res).wxyz + cut4(res).yzwx;
   for (int i = 0; i < 4; i++)
   {
     vec2 c = cornerOff(i);
     vec4 m = vtxCorner(c);
-    if (dot(isNorm, m) < 0.5 || dot(adjCut, m) > 0.5) continue;
-    bool noCardVtx = BLEND(dot(cardInfo(vec2(c.x, 0.0)), vtxCorner(vec2(-c.x, c.y)))) < 0.5
-                  && BLEND(dot(cardInfo(vec2(0.0, c.y)), vtxCorner(vec2(c.x, -c.y)))) < 0.5;
-    if (!noCardVtx) continue;
+    if (dot(isNorm, m) < 0.5) continue;
     if (minSideSq >= SQ255(40.0))
     {
       res = mix(res, vec4(0.0), m);
@@ -203,6 +211,8 @@ vec4 pruneIso45(vec4 res, vec4 pairSq, vec4 maxCornerSq)
            * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_JUNC4))));
   if (dot(l45, vec4(1.0)) < 0.5) return res;
   ensureCardInfo();
+  l45 *= gNoCardVtx;
+  if (dot(l45, vec4(1.0)) < 0.5) return res;
   ensureDiagInfo();
   ensureDiagColor();
   vec3 E = nE;
@@ -211,9 +221,6 @@ vec4 pruneIso45(vec4 res, vec4 pairSq, vec4 maxCornerSq)
     vec2 c = cornerOff(i);
     vec4 m = vtxCorner(c);
     if (dot(l45, m) < 0.5) continue;
-    bool noCardVtx = BLEND(dot(cardInfo(vec2(c.x, 0.0)), vtxCorner(vec2(-c.x, c.y)))) < 0.5
-                  && BLEND(dot(cardInfo(vec2(0.0, c.y)), vtxCorner(vec2(c.x, -c.y)))) < 0.5;
-    if (!noCardVtx) continue;
     float wx = dot(diagInfo(c), vtxCorner(-c));
     float wc = dot(res, m);
     vec3 X = diagColor(c);
@@ -319,8 +326,9 @@ vec4 dots40(vec4 res, float minSideSq, vec4 pairSq)
   bool loneDot = false;
   if (minSideSq >= SQ255(XBRZ_DOT40) && nE.x < max(max(nB.x, nH.x), max(nD.x, nF.x)))
   {
-    float d8Sq = min(min(distSqY(nE, diagColor(vec2(-1.0, -1.0))), distSqY(nE, diagColor(vec2(1.0, -1.0)))),
-                     min(distSqY(nE, diagColor(vec2(-1.0,  1.0))), distSqY(nE, diagColor(vec2(1.0,  1.0)))));
+    ensureDiagColor();
+    float d8Sq = min(min(distSqY(nE, gCA), distSqY(nE, gCC)),
+                     min(distSqY(nE, gCG), distSqY(nE, gCI)));
     loneDot = d8Sq >= SQ255(XBRZ_DOT40);
   }
   for (int i = 0; i < 4; i++)

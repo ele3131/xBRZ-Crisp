@@ -130,10 +130,11 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq, flo
       drop = max(drop, candB * (1.0 - edgeCut));
       if (dot(candB2ok, vec4(1.0)) > 0.5)
       {
-        float sEA = float(withinY255(nE, diagColor(vec2(-1.0, -1.0)), XBRZ_SAME_M));
-        float sEC = float(withinY255(nE, diagColor(vec2( 1.0, -1.0)), XBRZ_SAME_M));
-        float sEI = float(withinY255(nE, diagColor(vec2( 1.0,  1.0)), XBRZ_SAME_M));
-        float sEG = float(withinY255(nE, diagColor(vec2(-1.0,  1.0)), XBRZ_SAME_M));
+        ensureDiagColor();
+        float sEA = float(withinY255(nE, gCA, XBRZ_SAME_M));
+        float sEC = float(withinY255(nE, gCC, XBRZ_SAME_M));
+        float sEI = float(withinY255(nE, gCI, XBRZ_SAME_M));
+        float sEG = float(withinY255(nE, gCG, XBRZ_SAME_M));
         vec4 edgeCutE = vec4(
           max(cB.z * max(FLAG(iB.z, BIT_SEC), sEC), cD.z * max(1.0 - FLAG(iD.z, BIT_SEC), sEG)),
           max(cB.w * max(1.0 - FLAG(iB.w, BIT_SEC), sEA), cF.w * max(FLAG(iF.w, BIT_SEC), sEI)),

@@ -20,9 +20,8 @@ vec4 applyRule28Match(vec4 res, vec4 pairSq)
                 * vec4(equal(FLAG(nW, BIT_SEC), sec28)) * mix(FLAG(nW, BIT_STEEP), FLAG(nW, BIT_SHALLOW), sec28);
     if (dot(pair28, vec4(1.0)) > 0.5)
     {
-      vec3 nA = diagColor(vec2(-1.0, -1.0)), nC = diagColor(vec2(1.0, -1.0));
-      vec3 nG = diagColor(vec2(-1.0,  1.0)), nI = diagColor(vec2(1.0,  1.0));
-      res *= 1.0 - dropCross28(pair28, sec28, nE, nA, nB, nC, nD, nF, nG, nH, nI);
+      ensureDiagColor();
+      res *= 1.0 - dropCross28(pair28, sec28, nE, gCA, nB, gCC, nD, nF, gCG, nH, gCI);
     }
     vec4 opp28 = p28 * abs(sh28 - st28)
                * cut4(nW) * FLAG(nW, BIT_LINE) * (1.0 - FLAG(nW, BIT_LONG3)) * (1.0 - FLAG(nW, BIT_LONG4))
