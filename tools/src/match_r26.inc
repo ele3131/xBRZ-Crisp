@@ -23,7 +23,7 @@ vec4 applyRule26Lost(vec4 res, vec4 w0, vec4 aW0, vec4 pairSq, vec4 minCornerSq,
     if (needGap.w > 0.5) wrapN.w = float(withinY255(nD, toYCbCr(P(-2.0, -1.0)), XBRZ_MATCH_LINE) && withinY255(toYCbCr(P( 1.0,  2.0)), nH, XBRZ_MATCH_LINE));
 
     vec4 part = vec4(cut4(iA).z, cut4(iC).w, cut4(iI).x, cut4(iG).y);
-    vec4 l45 = vec4(isLine45(iA).z, isLine45(iC).w, isLine45(iI).x, isLine45(iG).y);
+    vec4 l45 = vec4(rIsLine45(iA).z, rIsLine45(iC).w, rIsLine45(iI).x, rIsLine45(iG).y);
     vec4 pairCloser = vec4(lessThan(pairSq, maxCornerSq));
     vec4 junc26 = vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_MATCH_EDGE))))
                 * vec4(greaterThanEqual(pairSq, 0.5 * maxCornerSq));
@@ -55,7 +55,7 @@ vec4 applyRule26Lost(vec4 res, vec4 w0, vec4 aW0, vec4 pairSq, vec4 minCornerSq,
     ensureCardInfo();
     vec4 iB = gIB, iD = gID, iF = gIF, iH = gIH;
     vec4 pOpp = mix(vec4(iD.z, iB.w, iF.x, iH.y), vec4(iB.z, iF.w, iH.x, iD.y), w0Sec);
-    vec4 base45 = cont45 * cut4(pOpp) * isLine45(pOpp);
+    vec4 base45 = cont45 * cut4(pOpp) * rIsLine45(pOpp);
     vec4 secOk = vec4(equal(FLAG(pOpp, BIT_SEC), w0Sec));
     vec4 needTie = base45 * (1.0 - secOk);
     if (dot(needTie, vec4(1.0)) > 0.5)
@@ -89,10 +89,10 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq, flo
     if (dot(nb1Orph, vec4(1.0)) > 0.5)
     {
       vec4 oW0 = vec4(
-        nb1Orph.x > 0.5 ? activeCutOf(W0_AT(-1.0, -1.0)).z : 0.0,
-        nb1Orph.y > 0.5 ? activeCutOf(W0_AT( 1.0, -1.0)).w : 0.0,
-        nb1Orph.z > 0.5 ? activeCutOf(W0_AT( 1.0,  1.0)).x : 0.0,
-        nb1Orph.w > 0.5 ? activeCutOf(W0_AT(-1.0,  1.0)).y : 0.0);
+        nb1Orph.x > 0.5 ? p0ActiveCut(W0_AT(-1.0, -1.0)).z : 0.0,
+        nb1Orph.y > 0.5 ? p0ActiveCut(W0_AT( 1.0, -1.0)).w : 0.0,
+        nb1Orph.z > 0.5 ? p0ActiveCut(W0_AT( 1.0,  1.0)).x : 0.0,
+        nb1Orph.w > 0.5 ? p0ActiveCut(W0_AT(-1.0,  1.0)).y : 0.0);
       drop = nb1Orph * oW0;
     }
     vec4 diffSec = nb1 * oR * (1.0 - abs(FLAG(res, BIT_SEC) - FLAG(oInfo, BIT_SEC)));
@@ -202,10 +202,10 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq, flo
       ph26 *= (1.0 - oR) * (1.0 - runLive);
       if (dot(ph26, vec4(1.0)) > 0.5)
       {
-        vec4 wA = (ph26.y + ph26.w > 0.5) ? activeCutOf(W0_AT(-1.0, -1.0)) : vec4(0.0);
-        vec4 wC = (ph26.x + ph26.z > 0.5) ? activeCutOf(W0_AT( 1.0, -1.0)) : vec4(0.0);
-        vec4 wI = (ph26.y + ph26.w > 0.5) ? activeCutOf(W0_AT( 1.0,  1.0)) : vec4(0.0);
-        vec4 wG = (ph26.x + ph26.z > 0.5) ? activeCutOf(W0_AT(-1.0,  1.0)) : vec4(0.0);
+        vec4 wA = (ph26.y + ph26.w > 0.5) ? p0ActiveCut(W0_AT(-1.0, -1.0)) : vec4(0.0);
+        vec4 wC = (ph26.x + ph26.z > 0.5) ? p0ActiveCut(W0_AT( 1.0, -1.0)) : vec4(0.0);
+        vec4 wI = (ph26.y + ph26.w > 0.5) ? p0ActiveCut(W0_AT( 1.0,  1.0)) : vec4(0.0);
+        vec4 wG = (ph26.x + ph26.z > 0.5) ? p0ActiveCut(W0_AT(-1.0,  1.0)) : vec4(0.0);
         vec4 hadRunP0 = vec4(max(wC.x, wG.x), max(wA.y, wI.y), max(wC.z, wG.z), max(wA.w, wI.w));
         res *= 1.0 - ph26 * hadRunP0;
       }
@@ -218,7 +218,7 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq, flo
 // Rule 26e: drop a 45 deg line cutting a straight 2px light sclera E tucked inside two orthogonal uncut dark bars
 vec4 applyRule26e(vec4 res, vec4 pairSq, vec4 minCornerSq)
 {
-  vec4 eyeC = cut4(res) * isLine45(res) * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_JUNC4))))
+  vec4 eyeC = cut4(res) * rIsLine45(res) * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_JUNC4))))
             * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(60.0))));
   if (dot(eyeC, vec4(1.0)) <= 0.5) return res;
   vec4 secM = FLAG(res, BIT_SEC);
@@ -245,7 +245,7 @@ vec4 applyRule26e(vec4 res, vec4 pairSq, vec4 minCornerSq)
 // Rule 26f: upgrade a 45 deg line on a high-contrast (>= 100) gradient edge to 2:1 when partner at extOff matches
 vec4 applyRule26f(vec4 res, vec4 pairSq, vec4 minCornerSq)
 {
-  vec4 ln45 = cut4(res) * isLine45(res) * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(100.0))))
+  vec4 ln45 = cut4(res) * rIsLine45(res) * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(100.0))))
             * vec4(lessThan(pairSq, vec4(SQ255(45.0))));
   if (dot(ln45, vec4(1.0)) <= 0.5) return res;
   vec4 add26f = vec4(0.0);

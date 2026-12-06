@@ -12,7 +12,7 @@ bool keptWhole(vec2 n)
 #define XBRZ_STEP38 0.5
 vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
 {
-  vec4 is45_38 = isLine45(res);
+  vec4 is45_38 = rIsLine45(res);
   vec4 is21_38 = FLAG(res, BIT_LINE) * abs(FLAG(res, BIT_SHALLOW) - FLAG(res, BIT_STEEP))
                * vec4(equal(FLAG(res, BIT_LONG3) + FLAG(res, BIT_LONG4), vec4(0.0)));
   vec4 jm = cut4(res) * vec4(lessThan(FLAG(res, BIT_SHALLOW) + FLAG(res, BIT_STEEP), vec4(0.5)))
@@ -373,7 +373,7 @@ vec4 applyRule42b(vec4 res, vec4 pairSq, vec4 minCornerSq)
     vec3 U = alongX ? Nh : Nv, S = alongX ? Nv : Nh;
     if (!withinY255(nE, diagColor(u - s), XBRZ_SAME_M) || !withinY255(S, diagColor(c), XBRZ_SAME_M) || !withinY255(U, diagColor(s - u), XBRZ_SAME_M)) continue;
     vec4 rU = cardInfo(u);
-    if (dot(cut4(rU) * isLine45(rU), vtxCorner(-c)) < 0.5) continue;
+    if (dot(cut4(rU) * rIsLine45(rU), vtxCorner(-c)) < 0.5) continue;
     if (BLEND(dot(rU, vtxCorner(s - u))) > 0.5 || BLEND(dot(cardInfo(s), vtxCorner(u - s))) > 0.5) continue;
     res = mix(res, vec4(wordLine45(vtxSec(c, u))), m);
   }

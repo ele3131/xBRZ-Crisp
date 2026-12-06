@@ -181,15 +181,24 @@ vec4 geomRamp4(vec4 a2, vec4 b2, vec4 c2, float relLim, float absLim255)
 
 #define BLEND(r)   mod(r, 4.0)
 #define FLAG(r, f) mod(floor((r) / (f)), 2.0)
+// Generic BLEND > 0 predicate (valid in both pass0 and post-resolve schemas)
+vec4 cut4(vec4 w) { return vec4(greaterThan(BLEND(w), vec4(0.0))); }
 
-// Corner decision-word masks (values in 0..255)
-vec4 cut4(vec4 w)        { return vec4(greaterThan(BLEND(w), vec4(0.0))); }
-// A cut that is neither weak (blend 3) nor blocked (bit 128)
-vec4 activeCutOf(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))) * vec4(lessThan(w, vec4(BIT_BLOCKED))); }
-// A cut that is not weak (blend 3); keeps blocked (bit 128) when resolve may still rescue it
-vec4 cutNoWeak(vec4 w)   { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))); }
-vec4 drawsLine4(vec4 r)  { return activeCutOf(r) * FLAG(r, BIT_LINE); }
-vec4 isLine45(vec4 r)    { return FLAG(r, BIT_LINE) * vec4(lessThan(r, vec4(15.5))); }
+// ---- Schema pass0 (W0 / pre-resolve): bit 7 = BIT_BLOCKED, bit 5 = BIT_TONE, blend 3 = weak ----
+vec4 p0ActiveCut(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))) * vec4(lessThan(w, vec4(BIT_BLOCKED))); }
+vec4 p0CutNoWeak(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))); }
+vec4 p0DrawsLine(vec4 w) { return p0ActiveCut(w) * FLAG(w, BIT_LINE); }
+vec4 p0IsBlocked(vec4 w) { return step(BIT_BLOCKED, w); }
+vec4 p0IsTone(vec4 w)    { return FLAG(w, BIT_TONE); }
+vec4 p0IsLine45(vec4 w)  { return FLAG(w, BIT_LINE) * vec4(lessThan(w, vec4(15.5))); }
+
+// ---- Schema post-resolve (INFO / res): bit 5 = BIT_LONG3 / BIT_ARC45, bit 7 = BIT_LONG4, 5+7 = BIT_ARC21 ----
+vec4 rCut(vec4 w)         { return cut4(w); }
+vec4 rDrawsLine(vec4 w)   { return cut4(w) * FLAG(w, BIT_LINE); }
+vec4 rIsLine45(vec4 w)    { return FLAG(w, BIT_LINE) * vec4(lessThan(w, vec4(15.5))); }
+vec4 rIsLongSlope(vec4 w) { return max(FLAG(w, BIT_LONG3), FLAG(w, BIT_LONG4)); }
+vec4 rIsPure21(vec4 w)    { return cut4(w) * FLAG(w, BIT_LINE) * abs(FLAG(w, BIT_SHALLOW) - FLAG(w, BIT_STEEP)) * (1.0 - FLAG(w, BIT_LONG3)) * (1.0 - FLAG(w, BIT_LONG4)); }
+
 float wordPlain(bool sec)  { return sec ? (1.0 + BIT_SEC) : 1.0; }
 float wordLine45(bool sec) { return sec ? (1.0 + BIT_LINE + BIT_SEC) : (1.0 + BIT_LINE); }
 // the first pass's decisions for the four corners of the pixel at (x, y) from E
@@ -395,8 +404,8 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
     free = max(free, isCut(blendResult) * vec4(lessThan(dNSq, (XBRZ_JUNC_TONE * XBRZ_JUNC_TONE) * dLOSq))
                    * vec4(greaterThan(dLOSq, vec4(SQ255(XBRZ_STRAIGHT)))));
   }
-  vec4 cSt = free * drawsLine4(vec4(iB.x, iF.y, iH.z, iD.w));
-  vec4 cSh = free * drawsLine4(vec4(iD.x, iB.y, iF.z, iH.w));
+  vec4 cSt = free * p0DrawsLine(vec4(iB.x, iF.y, iH.z, iD.w));
+  vec4 cSh = free * p0DrawsLine(vec4(iD.x, iB.y, iF.z, iH.w));
   if (!any(greaterThan(lineOn + cSt + cSh, vec4(0.0)))) return;
   vec4 xSt = vec4(FLAG(iB.x, BIT_STEEP), FLAG(iF.y, BIT_STEEP), FLAG(iH.z, BIT_STEEP), FLAG(iD.w, BIT_STEEP));
   vec4 xSh = vec4(FLAG(iD.x, BIT_SHALLOW), FLAG(iB.y, BIT_SHALLOW), FLAG(iF.z, BIT_SHALLOW), FLAG(iH.w, BIT_SHALLOW));
@@ -612,12 +621,12 @@ void main()
   if (infoZero && XBRZ_MINC <= 0.0) { FRAG_OUT = vec4(0.0); return; }
   iB = INFO_AT( 0.0, -1.0); iD = INFO_AT(-1.0,  0.0);
   iF = INFO_AT( 1.0,  0.0); iH = INFO_AT( 0.0,  1.0);
-  if (infoZero && dot(drawsLine4(vec4(iB.x, iF.y, iH.z, iD.w)) + drawsLine4(vec4(iD.x, iB.y, iF.z, iH.w)), vec4(1.0)) < 0.5)
+  if (infoZero && dot(p0DrawsLine(vec4(iB.x, iF.y, iH.z, iD.w)) + p0DrawsLine(vec4(iD.x, iB.y, iF.z, iH.w)), vec4(1.0)) < 0.5)
   { FRAG_OUT = vec4(0.0); return; }
 //#crisp}
 //#plain   bool haveCardInfo = false;
 //#crisp{
-  vec4 blockedBit = step(BIT_BLOCKED, info);
+  vec4 blockedBit = p0IsBlocked(info);
 //#crisp}
   vec4 blendResult = BLEND(info);
   vec4 iA = vec4(0.0), iC = vec4(0.0), iG = vec4(0.0), iI = vec4(0.0);
@@ -641,10 +650,10 @@ void main()
     iI = INFO_AT( 1.0, 1.0);
     iA = INFO_AT(-1.0,-1.0);
     haveDiagInfo = true;
-    vec4 aA = activeCutOf(iC);
-    vec4 aB = activeCutOf(iG);
-    vec4 aC = activeCutOf(iI);
-    vec4 aD = activeCutOf(iA);
+    vec4 aA = p0ActiveCut(iC);
+    vec4 aB = p0ActiveCut(iG);
+    vec4 aC = p0ActiveCut(iI);
+    vec4 aD = p0ActiveCut(iA);
 
     // ---- 2. Diagonal limit: a blocked corner is cut only where it continues a cut ----
     vec4 chain = vec4(max(aA.x, aB.x), max(aC.y, aD.y), max(aA.z, aB.z), max(aC.w, aD.w));
@@ -654,8 +663,8 @@ void main()
       // A blocked 45-deg cut must not chain off a diagonal neighbor's 2:1 cut whose short edge
       // faces the shared cardinal neighbor when that diagonal neighbor belongs to the shared
       // cardinal's region (< 45) rather than E's region (>= 60).
-      vec4 b45 = blocked * isLine45(info);
-      vec4 oppCut = cutNoWeak(vec4(iA.z, iC.w, iI.x, iG.y));
+      vec4 b45 = blocked * p0IsLine45(info);
+      vec4 oppCut = p0CutNoWeak(vec4(iA.z, iC.w, iI.x, iG.y));
       vec4 farA = vec4(FLAG(iC.x, BIT_SHALLOW), FLAG(iI.y, BIT_SHALLOW), FLAG(iG.z, BIT_SHALLOW), FLAG(iA.w, BIT_SHALLOW));
       vec4 farB = vec4(FLAG(iG.x, BIT_STEEP),   FLAG(iA.y, BIT_STEEP),   FLAG(iC.z, BIT_STEEP),   FLAG(iI.w, BIT_STEEP));
       vec4 a1 = vec4(aA.x, aC.y, aB.z, aD.w);
@@ -697,7 +706,7 @@ void main()
       }
     }
 //#crisp}
-    vec4 lineB = blocked * FLAG(info, 4.0) * vec4(greaterThan(blendResult, vec4(0.0))) * (1.0 - chain);
+    vec4 lineB = blocked * FLAG(info, BIT_LINE) * vec4(greaterThan(blendResult, vec4(0.0))) * (1.0 - chain);
     vec4 meet = vec4(0.0);
     if (dot(lineB, vec4(1.0)) > 0.0)
     {
@@ -707,7 +716,7 @@ void main()
 //#plain       iB = INFO_AT( 0.0,-1.0);
 //#plain       iH = INFO_AT( 0.0, 1.0);
 //#plain       haveCardInfo = true;
-      vec4 sec2 = FLAG(info, 8.0);
+      vec4 sec2 = FLAG(info, BIT_SEC);
       vec4 nO = vec4(mix(iD.z, iB.z, sec2.x), mix(iB.w, iF.w, sec2.y), mix(iF.x, iH.x, sec2.z), mix(iH.y, iD.y, sec2.w));
 //#plain       vec3 mA = toYCbCr(P(-1., -1.)), mC = toYCbCr(P( 1., -1.));
 //#plain       vec3 mG = toYCbCr(P(-1.,  1.)), mI = toYCbCr(P( 1.,  1.));
@@ -724,9 +733,9 @@ void main()
       vec3 dZ = sec2.z > 0.5 ? mG : mC, dW = sec2.w > 0.5 ? mA : mI;
       vec4 sameE = vec4(float(withinEqY255(cachedE, dX, 20.0)), float(withinEqY255(cachedE, dY, 20.0)),
                         float(withinEqY255(cachedE, dZ, 20.0)), float(withinEqY255(cachedE, dW, 20.0)));
-      meet = activeCutOf(nO) * FLAG(nO, 4.0)
-           * max(1.0 - abs(FLAG(nO, 8.0) - sec2), abs(FLAG(nO, 8.0) - sec2) * sameE)
-           * FLAG(info, 4.0);
+      meet = p0ActiveCut(nO) * FLAG(nO, BIT_LINE)
+           * max(1.0 - abs(FLAG(nO, BIT_SEC) - sec2), abs(FLAG(nO, BIT_SEC) - sec2) * sameE)
+           * FLAG(info, BIT_LINE);
 //#crisp{
       if (XBRZ_MINC > 0.0)
       {
@@ -738,8 +747,8 @@ void main()
         vec4 sEG2 = sEC2.zwxy;
         vec4 wSt2 = vec4(iB.z, iF.w, iH.x, iD.y);
         vec4 wSh2 = vec4(iD.z, iB.w, iF.x, iH.y);
-        vec4 mSt2 = lineB * activeCutOf(wSt2) * FLAG(wSt2, 4.0) * FLAG(wSt2, 64.0) * (1.0 - FLAG(wSt2, 16.0)) * sEC2;
-        vec4 mSh2 = lineB * activeCutOf(wSh2) * FLAG(wSh2, 4.0) * FLAG(wSh2, 16.0) * (1.0 - FLAG(wSh2, 64.0)) * sEG2;
+        vec4 mSt2 = lineB * p0ActiveCut(wSt2) * FLAG(wSt2, BIT_LINE) * FLAG(wSt2, BIT_STEEP) * (1.0 - FLAG(wSt2, BIT_SHALLOW)) * sEC2;
+        vec4 mSh2 = lineB * p0ActiveCut(wSh2) * FLAG(wSh2, BIT_LINE) * FLAG(wSh2, BIT_SHALLOW) * (1.0 - FLAG(wSh2, BIT_STEEP)) * sEG2;
         vec4 m21 = max(mSt2, mSh2);
         if (dot(m21, vec4(1.0)) > 0.5)
         {
@@ -791,7 +800,7 @@ void main()
 //#crisp{
     if (XBRZ_MINC > 0.0 && dot(weak, vec4(1.0)) > 0.5)
     {
-      vec4 st1 = FLAG(info, 64.0), sh1 = FLAG(info, 16.0), ln1 = FLAG(info, 4.0);
+      vec4 st1 = FLAG(info, BIT_STEEP), sh1 = FLAG(info, BIT_SHALLOW), ln1 = FLAG(info, BIT_LINE);
       vec4 is21_1 = ln1 * abs(st1 - sh1);
       vec4 oppWeak1 = weak * is21_1 * isCut(blendResult.zwxy) * (1.0 - weak.zwxy) * is21_1.zwxy
                     * vec4(equal(st1, st1.zwxy)) * vec4(equal(sh1, sh1.zwxy));
@@ -812,11 +821,11 @@ void main()
     blendResult *= mix(vec4(1.0), wKeep1, weak);
   }
 
-  vec4 haveShallowLine = FLAG(info, 16.0);
-  vec4 haveSteepLine = FLAG(info, 64.0);
+  vec4 haveShallowLine = FLAG(info, BIT_SHALLOW);
+  vec4 haveSteepLine = FLAG(info, BIT_STEEP);
 
   // ---- 9. Line shapes, second part ----
-  vec4 tone = FLAG(info, 32.0) * vec4(greaterThan(blendResult, vec4(0.0)));
+  vec4 tone = p0IsTone(info) * vec4(greaterThan(blendResult, vec4(0.0)));
   if (tone.x + tone.y + tone.z + tone.w > 0.0)
   {
 //#plain     if (!haveCardInfo)
@@ -827,19 +836,19 @@ void main()
 //#plain       iH = INFO_AT( 0.0, 1.0);
 //#plain       haveCardInfo = true;
 //#plain     }
-    vec4 drawL = activeCutOf(iD) * FLAG(iD, 4.0), drawR = activeCutOf(iF) * FLAG(iF, 4.0);
-    vec4 drawU = activeCutOf(iB) * FLAG(iB, 4.0), drawD = activeCutOf(iH) * FLAG(iH, 4.0);
-    vec4 steepN = vec4(drawL.z * FLAG(iD.z, 64.0), drawU.w * FLAG(iB.w, 64.0),
-                       drawR.x * FLAG(iF.x, 64.0), drawD.y * FLAG(iH.y, 64.0));
-    vec4 shallowN = vec4(drawU.z * FLAG(iB.z, 16.0), drawR.w * FLAG(iF.w, 16.0),
-                         drawD.x * FLAG(iH.x, 16.0), drawL.y * FLAG(iD.y, 16.0));
+    vec4 drawL = p0DrawsLine(iD), drawR = p0DrawsLine(iF);
+    vec4 drawU = p0DrawsLine(iB), drawD = p0DrawsLine(iH);
+    vec4 steepN = vec4(drawL.z * FLAG(iD.z, BIT_STEEP), drawU.w * FLAG(iB.w, BIT_STEEP),
+                       drawR.x * FLAG(iF.x, BIT_STEEP), drawD.y * FLAG(iH.y, BIT_STEEP));
+    vec4 shallowN = vec4(drawU.z * FLAG(iB.z, BIT_SHALLOW), drawR.w * FLAG(iF.w, BIT_SHALLOW),
+                         drawD.x * FLAG(iH.x, BIT_SHALLOW), drawL.y * FLAG(iD.y, BIT_SHALLOW));
     haveSteepLine *= 1.0 - tone * steepN;
     haveShallowLine *= 1.0 - tone * shallowN;
   }
 
 //#crisp{
-  vec4 line = FLAG(info, 4.0);
-  vec4 sec = FLAG(info, 8.0);
+  vec4 line = FLAG(info, BIT_LINE);
+  vec4 sec = FLAG(info, BIT_SEC);
   vec4 small23 = vec4(0.0);
   vec4 hook24 = vec4(0.0);
   vec4 nn = vec4(0.0), ty = vec4(0.0), thinN = vec4(0.0), thinSteep = vec4(0.0);
@@ -867,7 +876,7 @@ void main()
       dE1Sq = vec4(distSqY(E, B), distSqY(E, D), distSqY(E, F), distSqY(E, H));
       dLOSq = vec4(distSqY(D, B), distSqY(B, F), distSqY(F, H), distSqY(H, D));
       vec4 sECard = vec4(lessThan(dE1Sq, vec4(SQ255(XBRZ_SAME))));
-      vec4 cB = cutNoWeak(iB), cD = cutNoWeak(iD), cF = cutNoWeak(iF), cH = cutNoWeak(iH);
+      vec4 cB = p0CutNoWeak(iB), cD = p0CutNoWeak(iD), cF = p0CutNoWeak(iF), cH = p0CutNoWeak(iH);
 
       // Exact 0-fetch gate: skip the 12 outer-ring fetches (luu..rdd) and rules 17/19/20/21/37/29
       // whenever none of those rules can fire (clean smooth edges with dLO < 24 and no special flags).
@@ -880,8 +889,8 @@ void main()
       if (any(greaterThan(on17, vec4(0.0))))
       {
         vec4 o17 = mix(oSt17, oSh17, sh);
-        hit17 = on17 * activeCutOf(o17) * FLAG(o17, 4.0)
-              * mix(FLAG(o17, 64.0), FLAG(o17, 16.0), sh) * vec4(equal(FLAG(o17, 8.0), sh));
+        hit17 = on17 * p0DrawsLine(o17)
+              * mix(FLAG(o17, BIT_STEEP), FLAG(o17, BIT_SHALLOW), sh) * vec4(equal(FLAG(o17, BIT_SEC), sh));
       }
       float sqB = squareOf(iB), sqD = squareOf(iD), sqF = squareOf(iF), sqH = squareOf(iH);
       vec4 sq19 = vec4(sec.x > 0.5 ? sqB : sqD, sec.y > 0.5 ? sqF : sqB, sec.z > 0.5 ? sqH : sqF, sec.w > 0.5 ? sqD : sqH);
@@ -895,7 +904,7 @@ void main()
           iA = INFO_AT(-1.0, -1.0); iC = INFO_AT(1.0, -1.0); iG = INFO_AT(-1.0, 1.0); iI = INFO_AT(1.0, 1.0);
           haveDiagInfo = true;
         }
-        cA = cutNoWeak(iA); cC = cutNoWeak(iC); cG = cutNoWeak(iG); cI = cutNoWeak(iI);
+        cA = p0CutNoWeak(iA); cC = p0CutNoWeak(iC); cG = p0CutNoWeak(iG); cI = p0CutNoWeak(iI);
         haveDiagCut = true;
         if (!haveDiagPix)
         {
@@ -1096,8 +1105,8 @@ void main()
                   vec4 hiE21 = vec4(greaterThanEqual(min(dE1, dE2), vec4(XBRZ_STRAIGHT)));
                   vec4 extE21St = stPaint20 * hiE21 * vec4(sECard.w * sameF(E, ldd), sECard.y * sameF(E, llu), sECard.x * sameF(E, ruu), sECard.z * sameF(E, rrd));
                   vec4 extE21Sh = shPaint20 * hiE21 * vec4(sECard.z * sameF(E, rru), sECard.w * sameF(E, rdd), sECard.y * sameF(E, lld), sECard.x * sameF(E, luu));
-                  vec4 run21St = stPaint20 * drawsLine4(vec4(iB.z, iF.w, iH.x, iD.y)) * (1.0 - orthoBlock);
-                  vec4 run21Sh = shPaint20 * drawsLine4(vec4(iD.z, iB.w, iF.x, iH.y)) * (1.0 - orthoBlock);
+                  vec4 run21St = stPaint20 * p0DrawsLine(vec4(iB.z, iF.w, iH.x, iD.y)) * (1.0 - orthoBlock);
+                  vec4 run21Sh = shPaint20 * p0DrawsLine(vec4(iD.z, iB.w, iF.x, iH.y)) * (1.0 - orthoBlock);
                   extE = max(extE, max(max(extE21St, extE21Sh), max(run21St, run21Sh)));
                   vec4 chr20Sq = vec4(chromaSqY(B, D), chromaSqY(B, F), chromaSqY(F, H), chromaSqY(D, H));
                   float gB20 = dot(B.yz, B.yz), gD20 = dot(D.yz, D.yz), gF20 = dot(F.yz, F.yz), gH20 = dot(H.yz, H.yz);
@@ -1108,27 +1117,27 @@ void main()
                             * (1.0 - ext1) * (1.0 - ext2) * (1.0 - extE);
                   if (any(greaterThan(on20, vec4(0.0))))
                   {
-                    vec4 acA = activeCutOf(iA), acC = activeCutOf(iC), acG = activeCutOf(iG), acI = activeCutOf(iI);
+                    vec4 acA = p0ActiveCut(iA), acC = p0ActiveCut(iC), acG = p0ActiveCut(iG), acI = p0ActiveCut(iI);
                     vec4 tipH = vec4(sNbB.x * cB.z * acA.w, sNbA.y * cB.w * acC.z, sNbB.z * cH.x * acI.y, sNbA.w * cH.y * acG.x);
                     vec4 tipV = vec4(sNbA.x * cD.z * acA.y, sNbB.y * cF.w * acC.x, sNbA.z * cF.x * acI.w, sNbB.w * cD.y * acG.z);
                     on20 *= 1.0 - mix(tipV, tipH, vec4(1.0 - sec.x, sec.y, 1.0 - sec.z, sec.w));
                     vec4 half20 = max(mix(vec4(cD.z, cB.w, cF.x, cH.y), vec4(cB.z, cF.w, cH.x, cD.y), sec),
-                                      max(drawsLine4(vec4(iD.z, iB.w, iF.x, iH.y)), drawsLine4(vec4(iB.z, iF.w, iH.x, iD.y))));
+                                      max(p0DrawsLine(vec4(iD.z, iB.w, iF.x, iH.y)), p0DrawsLine(vec4(iB.z, iF.w, iH.x, iD.y))));
                     vec4 w20 = mix(vec4(iG.z, iA.w, iC.x, iI.y), vec4(iC.z, iI.w, iG.x, iA.y), haveShallowLine);
                     vec4 w20Tie = mix(vec4(sameF(H, ldd), sameF(D, llu), sameF(B, ruu), sameF(F, rrd)),
                                       vec4(sameF(F, rru), sameF(H, rdd), sameF(D, lld), sameF(B, luu)), haveShallowLine);
                     vec4 far20 = line * abs(haveShallowLine - haveSteepLine) * mix(sECard.wyxz, sECard.zwyx, haveShallowLine)
-                               * drawsLine4(w20)
+                               * p0DrawsLine(w20)
                                * max(vec4(equal(FLAG(w20, BIT_SEC), haveShallowLine)), w20Tie)
                                * vec4(equal(FLAG(w20, BIT_SHALLOW), haveShallowLine))
                                * vec4(equal(FLAG(w20, BIT_STEEP), haveSteepLine))
                                * (1.0 - orthoBlock);
                     on20 *= 1.0 - max(half20, far20) * vec4(lessThan(cand20, 0.5 * min(dE1, dE2)));
                     vec4 fetch20 = on20 * (1.0 - orthoBlock);
-                    vec4 m2 = (fetch20.y * cA.y * (1.0 - cI.y) + fetch20.w * cA.w * (1.0 - cI.w) > 0.0) ? cutNoWeak(INFO_AT(-2.0, -2.0)) : vec4(0.0);
-                    vec4 p2 = (fetch20.y * cI.y * (1.0 - cA.y) + fetch20.w * cI.w * (1.0 - cA.w) > 0.0) ? cutNoWeak(INFO_AT( 2.0,  2.0)) : vec4(0.0);
-                    vec4 u2 = (fetch20.x * cC.x * (1.0 - cG.x) + fetch20.z * cC.z * (1.0 - cG.z) > 0.0) ? cutNoWeak(INFO_AT( 2.0, -2.0)) : vec4(0.0);
-                    vec4 d2 = (fetch20.x * cG.x * (1.0 - cC.x) + fetch20.z * cG.z * (1.0 - cC.z) > 0.0) ? cutNoWeak(INFO_AT(-2.0,  2.0)) : vec4(0.0);
+                    vec4 m2 = (fetch20.y * cA.y * (1.0 - cI.y) + fetch20.w * cA.w * (1.0 - cI.w) > 0.0) ? p0CutNoWeak(INFO_AT(-2.0, -2.0)) : vec4(0.0);
+                    vec4 p2 = (fetch20.y * cI.y * (1.0 - cA.y) + fetch20.w * cI.w * (1.0 - cA.w) > 0.0) ? p0CutNoWeak(INFO_AT( 2.0,  2.0)) : vec4(0.0);
+                    vec4 u2 = (fetch20.x * cC.x * (1.0 - cG.x) + fetch20.z * cC.z * (1.0 - cG.z) > 0.0) ? p0CutNoWeak(INFO_AT( 2.0, -2.0)) : vec4(0.0);
+                    vec4 d2 = (fetch20.x * cG.x * (1.0 - cC.x) + fetch20.z * cG.z * (1.0 - cC.z) > 0.0) ? p0CutNoWeak(INFO_AT(-2.0,  2.0)) : vec4(0.0);
                     vec4 runA = vec4(cC.x + cC.x * u2.x, cA.y + cA.y * m2.y, cC.z + cC.z * u2.z, cA.w + cA.w * m2.w);
                     vec4 runB = vec4(cG.x + cG.x * d2.x, cI.y + cI.y * p2.y, cG.z + cG.z * d2.z, cI.w + cI.w * p2.w);
                     on20 *= max(vec4(lessThan(1.0 + runA + runB, vec4(3.0))), orthoBlock);
@@ -1243,7 +1252,7 @@ void main()
       if (any(greaterThan(p28pre, vec4(0.5))))
       {
         vec4 nW = mix(oSt17, oSh17, sec);
-        vec4 pair = p28pre * drawsLine4(nW) * vec4(equal(FLAG(nW, BIT_SEC), sec))
+        vec4 pair = p28pre * p0DrawsLine(nW) * vec4(equal(FLAG(nW, BIT_SEC), sec))
                   * mix(FLAG(nW, BIT_STEEP), FLAG(nW, BIT_SHALLOW), sec)
                   * (1.0 - FLAG(nW, BIT_TONE) * (1.0 - blockedBit) * (1.0 - weak));
         if (any(greaterThan(pair, vec4(0.5))))
@@ -1272,13 +1281,13 @@ void main()
             iA = INFO_AT(-1.0, -1.0); iC = INFO_AT(1.0, -1.0); iG = INFO_AT(-1.0, 1.0); iI = INFO_AT(1.0, 1.0);
             haveDiagInfo = true;
           }
-          if (!haveDiagCut) { cA = cutNoWeak(iA); cC = cutNoWeak(iC); cG = cutNoWeak(iG); cI = cutNoWeak(iI); haveDiagCut = true; }
+          if (!haveDiagCut) { cA = p0CutNoWeak(iA); cC = p0CutNoWeak(iC); cG = p0CutNoWeak(iG); cI = p0CutNoWeak(iI); haveDiagCut = true; }
           vec4 partSh = vec4(max(cD.z, cC.z), max(cF.w, cA.w), max(cF.x, cG.x), max(cD.y, cI.y));
           vec4 partSt = vec4(max(cB.z, cG.z), max(cB.w, cI.w), max(cH.x, cC.x), max(cH.y, cA.y));
           vec4 steepOnScreen = vec4(haveSteepLine.x, haveShallowLine.y, haveSteepLine.z, haveShallowLine.w);
           vec4 part = mix(partSh, partSt, steepOnScreen);
           vec4 dW24 = vec4(iA.z, iC.w, iI.x, iG.y);
-          vec4 diag24 = drawsLine4(dW24)
+          vec4 diag24 = p0DrawsLine(dW24)
                       * vec4(equal(FLAG(dW24, BIT_SHALLOW), haveShallowLine))
                       * vec4(equal(FLAG(dW24, BIT_STEEP), haveSteepLine))
                       * vec4(lessThan(dLOSq, vec4(SQ255(XBRZ_SAME))));
@@ -1296,7 +1305,7 @@ void main()
                                haveSteepLine.z > 0.5 ? iG.x : iC.x, haveSteepLine.w > 0.5 ? iA.y : iI.y);
             vec4 sAdj24 = vec4(haveSteepLine.x > 0.5 ? sameF(B, C) : sameF(D, G), haveSteepLine.y > 0.5 ? sameF(F, I) : sameF(B, A),
                                haveSteepLine.z > 0.5 ? sameF(H, G) : sameF(F, C), haveSteepLine.w > 0.5 ? sameF(D, A) : sameF(H, I));
-            hook24 *= 1.0 - drawsLine4(wAdj24) * sAdj24;
+            hook24 *= 1.0 - p0DrawsLine(wAdj24) * sAdj24;
           }
         }
       }
@@ -1383,7 +1392,7 @@ void main()
           vec4 adjBridge = vec4(isTwoCut) * diagE * max(adjLine.yzwx, adjLine.wxyz);
           vec4 adjWeak = cutB * (1.0 - line) * vec4(greaterThanEqual(dLOSq, vec4(SQ255(XBRZ_SAME))));
           vec4 oW15 = vec4(iA.z, iC.w, iI.x, iG.y);
-          vec4 oLine15 = drawsLine4(oW15);
+          vec4 oLine15 = p0DrawsLine(oW15);
           vec4 lDiag15 = 0.5 * (vec4(D.x, B.x, F.x, H.x) + vec4(B.x, F.x, H.x, D.x));
           vec4 lOpp15 = vec4(A.x, C.x, I.x, G.x);
           vec4 darkDiag15 = vec4(lessThanEqual(lDiag15, vec4(XBRZ_DARK)))
@@ -1414,8 +1423,8 @@ void main()
           // x: h=D, v=B | y: h=B, v=F | z: h=F, v=H | w: h=H, v=D
           vec4 wSh = vec4(iD.x, iB.y, iF.z, iH.w);
           vec4 wSt = vec4(iB.x, iF.y, iH.z, iD.w);
-          vec4 nSh = drawsLine4(wSh) * FLAG(wSh, BIT_SHALLOW) * (1.0 - FLAG(wSh, BIT_STEEP));
-          vec4 nSt = drawsLine4(wSt) * FLAG(wSt, BIT_STEEP) * (1.0 - FLAG(wSt, BIT_SHALLOW));
+          vec4 nSh = p0DrawsLine(wSh) * FLAG(wSh, BIT_SHALLOW) * (1.0 - FLAG(wSh, BIT_STEEP));
+          vec4 nSt = p0DrawsLine(wSt) * FLAG(wSt, BIT_STEEP) * (1.0 - FLAG(wSt, BIT_SHALLOW));
           vec4 contE_sh = sECard.zwyx;
           vec4 contE_st = sECard.wyxz;
           vec4 wall_sh  = vec4(sameF(B, A) * sameF(B, C), sameF(F, C) * sameF(F, I),
@@ -1454,6 +1463,6 @@ void main()
   res += 32.0 * vec4(equal(slope, vec4(3.0))) + 128.0 * vec4(equal(slope, vec4(4.0)));
 //#crisp}
 //#plain   vec4 cutPlain = vec4(greaterThan(blendResult, vec4(0.0)));
-//#plain   vec4 res = min(blendResult, vec4(1.0)) + (4.0 * FLAG(info, 4.0) + 8.0 * FLAG(info, 8.0) + 16.0 * haveShallowLine + 64.0 * haveSteepLine) * cutPlain;
+//#plain   vec4 res = min(blendResult, vec4(1.0)) + (4.0 * FLAG(info, BIT_LINE) + 8.0 * FLAG(info, BIT_SEC) + 16.0 * haveShallowLine + 64.0 * haveSteepLine) * cutPlain;
   FRAG_OUT = res / 255.0;
 }

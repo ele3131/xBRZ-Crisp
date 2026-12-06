@@ -10,10 +10,7 @@
 const float INV_SQRT2 = 0.7071067811865475;
 
 #if __VERSION__ < 300
-// the first pass's decisions for the four corners of the pixel at (x, y) from E; see the decision
-// word in pass 0 (BLEND is the blend type, FLAG(r, f) one of its flags)
-#define BLEND(r) mod(r, 4.0)
-#define FLAG(r, f) mod(floor((r) / (f)), 2.0)
+@include "bit_defs.inc"
 #endif
 //#crisp{
 #define XBRZ_TIPK 0.1  // 23. a loose pixel's tip: the cut line moves out by this
@@ -83,7 +80,7 @@ void main()
     bool isPure45 = all(equal(iw45 & uvec4(4u), uvec4(notEqual(iw45, uvec4(0u))) * 4u));
 #else
     vec4 info45 = floor(rawInfo * 255.0 + 0.5);
-    bool isPure45 = dot(isC * (1.0 - FLAG(info45, 4.0)), vec4(1.0)) < 0.5;
+    bool isPure45 = dot(isC * (1.0 - FLAG(info45, BIT_LINE)), vec4(1.0)) < 0.5;
 #endif
     if (isPure45)
     {
@@ -97,7 +94,7 @@ void main()
 #if __VERSION__ >= 300
       MP vec4 secondPix = vec4((iw45 >> 3u) & 1u);
 #else
-      MP vec4 secondPix = FLAG(info45, 8.0);
+      MP vec4 secondPix = FLAG(info45, BIT_SEC);
 #endif
       MP vec4 om = 1.0 - ratios;
       MP float keepE = (om.x * om.y) * (om.z * om.w);
@@ -158,7 +155,7 @@ void main()
   vec4 info = floor(rawInfo * 255.0 + 0.5);
   vec4 blendResult = BLEND(info);
   vec4 isCut = vec4(greaterThan(blendResult, vec4(0.0)));
-  vec4 doLineBlend = FLAG(info, 4.0);
+  vec4 doLineBlend = FLAG(info, BIT_LINE);
 //#crisp{
   vec4 tip = 1.0 + XBRZ_TIPK * vec4(equal(blendResult, vec4(3.0)));
 //#crisp}
@@ -178,8 +175,8 @@ void main()
 #else
   if (hasHiFlags)
   {
-    haveShallowLine = FLAG(info, 16.0);
-    haveSteepLine = FLAG(info, 64.0);
+    haveShallowLine = FLAG(info, BIT_SHALLOW);
+    haveSteepLine = FLAG(info, BIT_STEEP);
     if (dot(doLineBlend * (haveShallowLine + haveSteepLine), vec4(1.0)) > 0.0)
 #endif
     {
@@ -198,7 +195,7 @@ void main()
 #else
       if (any(greaterThan(info, vec4(31.5))))
       {
-        vec4 longL = FLAG(info, 32.0) + 2.0 * FLAG(info, 128.0);
+        vec4 longL = FLAG(info, BIT_LONG3) + 2.0 * FLAG(info, BIT_LONG4);
 #endif
         MP vec4 isLong = isCut * doLineBlend * min(haveShallowLine + haveSteepLine, vec4(1.0))
                        * vec4(greaterThan(longL, vec4(0.0))) * vec4(lessThan(longL, vec4(2.5)));
@@ -231,7 +228,7 @@ void main()
     isArc21 = vec4(equal(iw & uvec4(164u), uvec4(164u)));
 #else
     if (any(greaterThan(info, vec4(159.5))))
-      isArc21 = doLineBlend * FLAG(info, 32.0) * FLAG(info, 128.0);
+      isArc21 = doLineBlend * FLAG(info, BIT_LONG3) * FLAG(info, BIT_LONG4);
 #endif
   }
   MP vec4 act21 = isArc21 * vec4(greaterThan(d, vec4(-1.0)));
@@ -255,7 +252,7 @@ void main()
     act45 = isSurv * vec4(equal(iw & uvec4(244u), uvec4(36u)));
 #else
     if (any(greaterThan(info, vec4(31.5))))
-      act45 = isSurv * doLineBlend * (1.0 - haveShallowLine) * (1.0 - haveSteepLine) * FLAG(info, 32.0) * (1.0 - FLAG(info, 128.0));
+      act45 = isSurv * doLineBlend * (1.0 - haveShallowLine) * (1.0 - haveSteepLine) * FLAG(info, BIT_ARC45) * (1.0 - FLAG(info, BIT_LONG4));
 #endif
   }
   MP vec4 actArc = isSurv * (1.0 - doLineBlend) + act45;
@@ -317,7 +314,7 @@ void main()
 #if __VERSION__ >= 300
   MP vec4 secondPix = vec4((iw >> 3u) & 1u);
 #else
-  MP vec4 secondPix = FLAG(info, 8.0);
+  MP vec4 secondPix = FLAG(info, BIT_SEC);
 #endif
   MP vec4 om = 1.0 - ratios;
   MP float keepE = (om.x * om.y) * (om.z * om.w);
@@ -365,7 +362,7 @@ void main()
 //#plain #if __VERSION__ >= 300
 //#plain   MP vec4 secondPix = vec4((iw >> 3u) & 1u);
 //#plain #else
-//#plain   MP vec4 secondPix = FLAG(info, 8.0);
+//#plain   MP vec4 secondPix = FLAG(info, BIT_SEC);
 //#plain #endif
 //#plain   MP vec3 res = P_CENTER;
 //#plain   if (ratios.z > 0.0) { vec2 bo = secondPix.z > 0.0 ? vec2( 0., 1.) : vec2( 1., 0.); res = mix(res, P(bo.x, bo.y), ratios.z); }

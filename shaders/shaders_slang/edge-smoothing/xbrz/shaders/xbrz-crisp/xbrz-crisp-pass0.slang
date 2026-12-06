@@ -581,15 +581,24 @@ layout(set = 0, binding = 2) uniform sampler2D Source;
 
 #define BLEND(r)   mod(r, 4.0)
 #define FLAG(r, f) mod(floor((r) / (f)), 2.0)
+// Generic BLEND > 0 predicate (valid in both pass0 and post-resolve schemas)
+vec4 cut4(vec4 w) { return vec4(greaterThan(BLEND(w), vec4(0.0))); }
 
-// Corner decision-word masks (values in 0..255)
-vec4 cut4(vec4 w)        { return vec4(greaterThan(BLEND(w), vec4(0.0))); }
-// A cut that is neither weak (blend 3) nor blocked (bit 128)
-vec4 activeCutOf(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))) * vec4(lessThan(w, vec4(BIT_BLOCKED))); }
-// A cut that is not weak (blend 3); keeps blocked (bit 128) when resolve may still rescue it
-vec4 cutNoWeak(vec4 w)   { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))); }
-vec4 drawsLine4(vec4 r)  { return activeCutOf(r) * FLAG(r, BIT_LINE); }
-vec4 isLine45(vec4 r)    { return FLAG(r, BIT_LINE) * vec4(lessThan(r, vec4(15.5))); }
+// ---- Schema pass0 (W0 / pre-resolve): bit 7 = BIT_BLOCKED, bit 5 = BIT_TONE, blend 3 = weak ----
+vec4 p0ActiveCut(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))) * vec4(lessThan(w, vec4(BIT_BLOCKED))); }
+vec4 p0CutNoWeak(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))); }
+vec4 p0DrawsLine(vec4 w) { return p0ActiveCut(w) * FLAG(w, BIT_LINE); }
+vec4 p0IsBlocked(vec4 w) { return step(BIT_BLOCKED, w); }
+vec4 p0IsTone(vec4 w)    { return FLAG(w, BIT_TONE); }
+vec4 p0IsLine45(vec4 w)  { return FLAG(w, BIT_LINE) * vec4(lessThan(w, vec4(15.5))); }
+
+// ---- Schema post-resolve (INFO / res): bit 5 = BIT_LONG3 / BIT_ARC45, bit 7 = BIT_LONG4, 5+7 = BIT_ARC21 ----
+vec4 rCut(vec4 w)         { return cut4(w); }
+vec4 rDrawsLine(vec4 w)   { return cut4(w) * FLAG(w, BIT_LINE); }
+vec4 rIsLine45(vec4 w)    { return FLAG(w, BIT_LINE) * vec4(lessThan(w, vec4(15.5))); }
+vec4 rIsLongSlope(vec4 w) { return max(FLAG(w, BIT_LONG3), FLAG(w, BIT_LONG4)); }
+vec4 rIsPure21(vec4 w)    { return cut4(w) * FLAG(w, BIT_LINE) * abs(FLAG(w, BIT_SHALLOW) - FLAG(w, BIT_STEEP)) * (1.0 - FLAG(w, BIT_LONG3)) * (1.0 - FLAG(w, BIT_LONG4)); }
+
 float wordPlain(bool sec)  { return sec ? (1.0 + BIT_SEC) : 1.0; }
 float wordLine45(bool sec) { return sec ? (1.0 + BIT_LINE + BIT_SEC) : (1.0 + BIT_LINE); }
 // ---- rule tunables (XBRZ_MINC and XBRZ_DIAG are in the menu) ----
@@ -1242,13 +1251,13 @@ vec4 lineThroughAA(vec4 res, vec4 xbrz, vec4 contrast, vec3 B, vec3 D, vec3 F, v
   if (XBRZ_MINC <= 0.0)
     return res;
   vec4 bl = BLEND(res);
-  vec4 cut = vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))) * FLAG(res, 4.0) * vec4(lessThan(res, vec4(128.0)));
-  vec4 sq = vec4(lessThan(contrast, vec4(XBRZ_MINC))) * vec4(greaterThan(BLEND(xbrz), vec4(0.0))) * FLAG(xbrz, 4.0)
-          * vec4(notEqual(bl, vec4(1.0))) * vec4(notEqual(bl, vec4(2.0))) * vec4(lessThan(res, vec4(128.0)));
+  vec4 cut = vec4(greaterThan(bl, vec4(0.0))) * vec4(lessThan(bl, vec4(3.0))) * FLAG(res, BIT_LINE) * vec4(lessThan(res, vec4(BIT_BLOCKED)));
+  vec4 sq = vec4(lessThan(contrast, vec4(XBRZ_MINC))) * vec4(greaterThan(BLEND(xbrz), vec4(0.0))) * FLAG(xbrz, BIT_LINE)
+          * vec4(notEqual(bl, vec4(1.0))) * vec4(notEqual(bl, vec4(2.0))) * vec4(lessThan(res, vec4(BIT_BLOCKED)));
   vec4 pair = sq * cut.zwxy;
   if (dot(pair, vec4(1.0)) <= 0.0)
     return res;
-  vec4 sc = FLAG(xbrz, 8.0);
+  vec4 sc = FLAG(xbrz, BIT_SEC);
   // Reuse precomputed cardinal distances (dEB..dEH) and diagonal pair distances (pairDist):
   // when st8 checks the first neighbor against C (or sh8 checks the second against C), it is non-trivial only when
   // that neighbor is Q != C, whose distances to C and E are already pairDist and dQE (0 sqrt calls).
@@ -1256,7 +1265,7 @@ vec4 lineThroughAA(vec4 res, vec4 xbrz, vec4 contrast, vec3 B, vec3 D, vec3 F, v
   vec4 dE2 = vec4(dEB, dEF, dEH, dED);
   vec4 dPE = mix(dE1, dE2, sc);
   vec4 dQE = mix(dE2, dE1, sc);
-  vec4 st8 = FLAG(xbrz, 64.0), sh8 = FLAG(xbrz, 16.0);
+  vec4 st8 = FLAG(xbrz, BIT_STEEP), sh8 = FLAG(xbrz, BIT_SHALLOW);
   vec4 thirdCond = vec4(greaterThanEqual(min(pairDist, dQE) * 255.0, vec4(XBRZ_MINC)))
                  * vec4(greaterThan(dPE + pairDist, XBRZ_AA_OFF * dQE))
                  * vec4(greaterThan(dPE + dQE, XBRZ_AA_OFF * pairDist));
@@ -1285,10 +1294,10 @@ vec4 lineThroughAA(vec4 res, vec4 xbrz, vec4 contrast, vec3 B, vec3 D, vec3 F, v
 // ============================================================================================
 vec4 closedPixel(vec4 res, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I)
 {
-  vec4 line = min(FLAG(res, 16.0) + FLAG(res, 64.0), 1.0) * vec4(greaterThan(BLEND(res), vec4(0.0)));
+  vec4 line = min(FLAG(res, BIT_SHALLOW) + FLAG(res, BIT_STEEP), 1.0) * vec4(greaterThan(BLEND(res), vec4(0.0)));
   if (XBRZ_DIAG <= 0.0 || dot(line, vec4(1.0)) <= 0.0)
     return res;
-  vec4 sc = FLAG(res, 8.0);
+  vec4 sc = FLAG(res, BIT_SEC);
   vec3 Px = sc.x > 0.5 ? B : D, Py = sc.y > 0.5 ? F : B, Pz = sc.z > 0.5 ? H : F, Pw = sc.w > 0.5 ? D : H;
   vec4 lQ = vec4(A.x, C.x, I.x, G.x);
   vec4 lP = vec4(Px.x, Py.x, Pz.x, Pw.x);
@@ -1364,13 +1373,13 @@ float stripeLine(vec2 coord, mat2 rot, vec3 E, vec3 Pc, float shape, vec3 Fa, ve
 vec4 diagonalStripes(vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I,
                      vec4 xb, vec4 sq)
 {
-  vec4 shape = FLAG(xb, 16.0) + 2.0 * FLAG(xb, 64.0);
-  vec4 sec11 = FLAG(xb, 8.0);
+  vec4 shape = FLAG(xb, BIT_SHALLOW) + 2.0 * FLAG(xb, BIT_STEEP);
+  vec4 sec11 = FLAG(xb, BIT_SEC);
   vec3 Px = sec11.x > 0.5 ? B : D, Qx = sec11.x > 0.5 ? D : B;
   vec3 Py = sec11.y > 0.5 ? F : B, Qy = sec11.y > 0.5 ? B : F;
   vec3 Pz = sec11.z > 0.5 ? H : F, Qz = sec11.z > 0.5 ? F : H;
   vec3 Pw = sec11.w > 0.5 ? D : H, Qw = sec11.w > 0.5 ? H : D;
-  sq *= FLAG(xb, 4.0) * vec4(lessThan(shape, vec4(2.5))) * vec4(onTone(Qx, Px, E), onTone(Qy, Py, E), onTone(Qz, Pz, E), onTone(Qw, Pw, E));
+  sq *= FLAG(xb, BIT_LINE) * vec4(lessThan(shape, vec4(2.5))) * vec4(onTone(Qx, Px, E), onTone(Qy, Py, E), onTone(Qz, Pz, E), onTone(Qw, Pw, E));
   vec4 r = vec4(0.0);
   for (int k = 0; k < 4; k++)
   {
@@ -1429,7 +1438,7 @@ vec4 tilesBetweenWalls(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec
   vec4 blk = vec4(greaterThanEqual(res, vec4(128.0))) * vec4(greaterThan(BLEND(res), vec4(0.0)));
   if (dot(blk, vec4(1.0)) <= 0.0)
     return res;
-  vec4 sc = FLAG(mod(res, 128.0), 8.0);
+  vec4 sc = FLAG(mod(res, BIT_BLOCKED), BIT_SEC);
   vec4 needDir = vec4(
     blk.x * (1.0 - sc.x) + blk.w * sc.w,
     blk.x * sc.x + blk.y * (1.0 - sc.y),
@@ -1453,8 +1462,8 @@ vec4 lineInOtherColor(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3
   if (XBRZ_MINC <= 0.0)
     return res;
   vec4 r = res;
-  vec4 sh = FLAG(r, 16.0), st = FLAG(r, 64.0), sec = FLAG(r, 8.0);
-  vec4 tint = vec4(greaterThan(BLEND(r), vec4(0.0))) * FLAG(r, 4.0) *
+  vec4 sh = FLAG(r, BIT_SHALLOW), st = FLAG(r, BIT_STEEP), sec = FLAG(r, BIT_SEC);
+  vec4 tint = vec4(greaterThan(BLEND(r), vec4(0.0))) * FLAG(r, BIT_LINE) *
               abs(sh - st) * (sh * sec + st * (1.0 - sec)) * vec4(greaterThan(pair * 255.0, vec4(XBRZ_TINT)));
   if (dot(tint, vec4(1.0)) <= 0.0)
     return res;
@@ -1504,7 +1513,7 @@ vec4 lineInOtherColor(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3
   vec4 flip = st - sec;
   vec4 minOpp18 = vec4(min(dEF, dEH), min(dED, dEH), min(dEB, dED), min(dEB, dEF));
   vec4 keepShape18 = vec4(lessThan(minOpp18, 0.6 * min(dE1, dE2)));
-  vec4 shape = lone ? (16.0 * sh + 64.0 * st + 32.0 * FLAG(r, 32.0)) * (1.0 - max(stripes, keepShape18)) : vec4(0.0);
+  vec4 shape = lone ? (16.0 * sh + 64.0 * st + 32.0 * FLAG(r, BIT_TONE)) * (1.0 - max(stripes, keepShape18)) : vec4(0.0);
   res -= tint * dark * (shape - 8.0 * flip);
   res *= 1.0 - tint * (1.0 - dark);
   res -= 128.0 * vec4(greaterThanEqual(r, vec4(128.0))) * tint * dark;
@@ -1565,7 +1574,7 @@ float noLine(float r) { return mod(r, 4.0) + 8.0 * mod(floor(r / 8.0), 2.0); }
 // 33. Hole in a thick stroke
 float holeInStroke(Win n, float r)
 {
-  float ln = FLAG(r, 4.0) * FLAG(r, 16.0) * FLAG(r, 64.0);
+  float ln = FLAG(r, BIT_LINE) * FLAG(r, BIT_SHALLOW) * FLAG(r, BIT_STEEP);
   float dEB = n.dE.x, dEF = n.dE.y, dED = n.dE.w;
   float dEFSq = dEF * dEF;
   if (ln > 0.5 && dEF * 255.0 >= 64.0 && eq(n.F,n.H) && eq(n.F,n.C) && eq(n.H,n.G) && neq(n.I,n.E) && neq(n.I,n.F)
@@ -1730,7 +1739,7 @@ void main()
     vec4 flankAny = vec4(float(eq(D, G) || eq(B, C)), float(eq(B, A) || eq(F, I)),
                          float(eq(F, C) || eq(H, G)), float(eq(H, I) || eq(D, A)));
     vec4 oppMax = max(vec4(dEH, dED, dEB, dEF), vec4(dEF, dEH, dED, dEB));
-    vec4 ok3233 = max(1.0 - FLAG(res, 4.0), vec4(lessThan(oppMax * 255.0, vec4(30.0))));
+    vec4 ok3233 = max(1.0 - FLAG(res, BIT_LINE), vec4(lessThan(oppMax * 255.0, vec4(30.0))));
     vec4 r32gate = vec4(greaterThan(BLEND(res), vec4(0.0))) * eqPair * flankAny * ok3233
                  * vec4(greaterThanEqual(contrast, vec4(64.0)));
     if (dot(r32gate, vec4(1.0)) > 0.0)

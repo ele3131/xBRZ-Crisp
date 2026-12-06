@@ -310,7 +310,7 @@ vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSide
             * vec4(equal(FLAG(res, BIT_LONG3) + FLAG(res, BIT_LONG4), vec4(0.0)));
   if (dot(cw48, vec4(1.0)) <= 0.5) return res;
   vec4 secM = FLAG(res, BIT_SEC);
-  vec4 ln21D = cw48 * cut4(res.zwxy) * isLine45(res.zwxy);
+  vec4 ln21D = cw48 * cut4(res.zwxy) * rIsLine45(res.zwxy);
   bool can48a = maxSideSq >= SQ255(XBRZ_SAME_M) && minSideSq < SQ255(XBRZ_SHADE48);
   vec4 dropS = vec4(0.0), dropT = vec4(0.0);
   for (int k = 0; k < 4; k++)
@@ -338,7 +338,7 @@ vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSide
     }
     bool nwOpp21 = FLAG(nw, BIT_LINE) > 0.5 && (FLAG(nw, BIT_SHALLOW) > 0.5) != isSh && (FLAG(nw, BIT_STEEP) > 0.5) == isSh
                 && FLAG(nw, BIT_LONG3) + FLAG(nw, BIT_LONG4) < 0.5;
-    bool nwIs45 = dot(isLine45(rS), oppM) >= 0.5;
+    bool nwIs45 = dot(rIsLine45(rS), oppM) >= 0.5;
     if (!nwIs45 && !nwOpp21) continue;
     vec2 extOff = nbrOff - othOff;
     vec3 Nc = cardColor(nbrOff), Xc = diagColor(extOff);
@@ -378,7 +378,7 @@ vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSide
         if (!ok && dot(ln21D, m) > 0.5 && dEXSq >= SQ255(XBRZ_SAME_M) && dOXSq >= mincSq)
         {
           vec4 rO = cardInfo(othOff), rD = diagInfo(nbrOff + othOff);
-          if (dot(cut4(rO) * isLine45(rO) + cut4(rD) * isLine45(rD), oppM) > 0.5)
+          if (dot(cut4(rO) * rIsLine45(rO) + cut4(rD) * rIsLine45(rD), oppM) > 0.5)
           {
             float xw = dot(diagInfo(extOff), oppM);
             if (FLAG(xw, BIT_SHALLOW) + FLAG(xw, BIT_STEEP) < 0.5)

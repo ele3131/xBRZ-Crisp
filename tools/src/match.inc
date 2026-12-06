@@ -155,7 +155,7 @@ vec4 isStLine(vec4 w)
 // two active collinear 2:1 partners that passes xBRZ's 2.2 steepness ratio (4.84 * d_along^2 <= d_across^2). ----
 vec4 promote21Cont(vec4 res, vec4 pairSq)
 {
-  vec4 c45 = cut4(res) * isLine45(res) * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))));
+  vec4 c45 = cut4(res) * rIsLine45(res) * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))));
   if (dot(c45, vec4(1.0)) < 0.5) return res;
   ensureCardInfo();
   vec4 pSh1 = vec4(gID.z, gIB.w, gIF.x, gIH.y);
@@ -192,7 +192,7 @@ vec4 promote21Cont(vec4 res, vec4 pairSq)
 // ---- Phase 5: Precompute C1 curve tags (BIT_ARC45 & BIT_ARC21) once at 1x for zero-fetch pass1 ----
 vec4 tagArc45(vec4 res)
 {
-  vec4 c45 = cut4(res) * isLine45(res);
+  vec4 c45 = cut4(res) * rIsLine45(res);
   if (dot(c45, vec4(1.0)) > 0.5)
   {
     ensureCardInfo();
@@ -200,8 +200,8 @@ vec4 tagArc45(vec4 res)
     vec4 wY  = vec4(gIB.z, gIF.w, gIH.x, gID.y);
     vec4 shX = isShLine(wX);
     vec4 stY = isStLine(wY);
-    vec4 lX  = cut4(wX) * isLine45(wX);
-    vec4 lY  = cut4(wY) * isLine45(wY);
+    vec4 lX  = cut4(wX) * rIsLine45(wX);
+    vec4 lY  = cut4(wY) * rIsLine45(wY);
     // wXr === wY.wxyz and wYr === wX.yzwx: zero redundant flag decoding!
     vec4 cont = lY + stY + lX.yzwx + shX.yzwx + lX + shX + lY.wxyz + stY.wxyz;
     res += BIT_ARC45 * c45 * vec4(lessThan(cont, vec4(0.5)));
@@ -222,9 +222,9 @@ vec4 tagArc21(vec4 res, vec4 samePair)
     vec4 wXr = wY.wxyz;
     vec4 wYr = wX.yzwx;
     // Shallow 2:1: P1 meets 45-deg (wX) with no reversing cut (wXr); P0 meets flat horizontal wall.
-    vec4 shPre = c21Sh * cut4(wX) * isLine45(wX) * (1.0 - cut4(wXr) * FLAG(wXr, BIT_LINE)) * (1.0 - cut4(res.yzwx));
+    vec4 shPre = c21Sh * cut4(wX) * rIsLine45(wX) * (1.0 - cut4(wXr) * FLAG(wXr, BIT_LINE)) * (1.0 - cut4(res.yzwx));
     // Steep 2:1: exact transpose
-    vec4 stPre = c21St * cut4(wY) * isLine45(wY) * (1.0 - cut4(wYr) * FLAG(wYr, BIT_LINE)) * (1.0 - cut4(res.wxyz));
+    vec4 stPre = c21St * cut4(wY) * rIsLine45(wY) * (1.0 - cut4(wYr) * FLAG(wYr, BIT_LINE)) * (1.0 - cut4(res.wxyz));
     if (dot(shPre + stPre, vec4(1.0)) > 0.5)
     {
       ensureDiagInfo();
@@ -275,7 +275,7 @@ void main()
   vec4 res = floor(rawRes * 255.0 + 0.5);
   vec4 res0 = res;
   vec4 w0 = floor(rawW0 * 255.0 + 0.5);
-  vec4 aW0 = activeCutOf(w0);
+  vec4 aW0 = p0ActiveCut(w0);
   bool noCuts = dot(cut4(res) + aW0, vec4(1.0)) == 0.0;
 
   // Fast path: when neither pass 0 nor resolve cuts any corner, only rules 42, 44 and 49 can cut one,
@@ -342,7 +342,7 @@ void main()
                            float(sDSq < SQ255(XBRZ_SAME_M) && sHSq < SQ255(XBRZ_SAME_M)),
                            float(sDSq < SQ255(XBRZ_SAME_M) && sBSq < SQ255(XBRZ_SAME_M)),
                            float(sFSq < SQ255(XBRZ_SAME_M) && sBSq < SQ255(XBRZ_SAME_M)));
-      vec4 flip37 = cut4(res) * isLine45(res) * vec4(notEqual(FLAG(res, BIT_SEC), FLAG(w0, BIT_SEC)))
+      vec4 flip37 = cut4(res) * rIsLine45(res) * vec4(notEqual(FLAG(res, BIT_SEC), FLAG(w0, BIT_SEC)))
                   * vec4(greaterThanEqual(pairSq, vec4(SQ255(24.0)))) * sOppCard;
       if (dot(flip37, vec4(1.0)) > 0.5)
       {
@@ -350,7 +350,7 @@ void main()
         vec4 fSec = FLAG(res, BIT_SEC);
         vec4 fPart = mix(vec4(gIB.z, gIF.w, gIH.x, gID.y), vec4(gID.z, gIB.w, gIF.x, gIH.y), fSec);
         vec4 fOther = mix(vec4(gID.z, gIB.w, gIF.x, gIH.y), vec4(gIB.z, gIF.w, gIH.x, gID.y), fSec);
-        res *= 1.0 - flip37 * (1.0 - cut4(fPart)) * (1.0 - cut4(fOther) * FLAG(fOther, BIT_LINE));
+        res *= 1.0 - flip37 * (1.0 - cut4(fPart)) * (1.0 - rDrawsLine(fOther));
       }
     }
   }
@@ -409,8 +409,8 @@ void main()
       vec4 wDA2 = vec4(gIC.x, gII.y, gIG.z, gIA.w);
       vec4 wCO1 = vec4(gID.z, gIB.w, gIF.x, gIH.y);
       vec4 wCO2 = vec4(gIB.z, gIF.w, gIH.x, gID.y);
-      vec4 ok1 = diag45Stub * cut4(wDA1) * isLine45(wDA1) * cut4(wCO1) * isLine45(wCO1);
-      vec4 ok2 = diag45Stub * cut4(wDA2) * isLine45(wDA2) * cut4(wCO2) * isLine45(wCO2);
+      vec4 ok1 = diag45Stub * cut4(wDA1) * rIsLine45(wDA1) * cut4(wCO1) * rIsLine45(wCO1);
+      vec4 ok2 = diag45Stub * cut4(wDA2) * rIsLine45(wDA2) * cut4(wCO2) * rIsLine45(wCO2);
       if (dot(max(ok1, ok2), vec4(1.0)) > 0.5)
       {
         ensureDiagColor();
@@ -458,7 +458,7 @@ void main()
                      * vec4(equal(FLAG(wMain, BIT_LONG4), FLAG(res, BIT_LONG4)));
       res *= 1.0 - isThinM * (1.0 - mainMatch);
     }
-    vec4 c45s = cut4(res) * isLine45(res) * vec4(greaterThanEqual(pairSq, vec4(SQ255(40.0))));
+    vec4 c45s = cut4(res) * rIsLine45(res) * vec4(greaterThanEqual(pairSq, vec4(SQ255(40.0))));
     if (dot(c45s, vec4(1.0)) > 0.5)
     {
       ensureCardInfo();
@@ -523,7 +523,7 @@ void main()
     // 45-deg flat-wall near-tie BIT_SEC flip: when a 45-deg line paints a flat wall P (P~X, uncut)
     // while unchosen Q continues the collinear 45-deg diagonal against E's color within 5% distance
     // (off-ramp, not an AA intermediate), flip BIT_SEC so Q descends cleanly into the flat wall.
-    vec4 tie45 = cut4(res) * isLine45(res) * vec4(greaterThanEqual(pairSq, vec4(SQ255(20.0))));
+    vec4 tie45 = cut4(res) * rIsLine45(res) * vec4(greaterThanEqual(pairSq, vec4(SQ255(20.0))));
     if (dot(tie45, vec4(1.0)) > 0.5)
     {
       ensureCardInfo();

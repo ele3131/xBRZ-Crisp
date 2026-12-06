@@ -589,6 +589,8 @@ class HeadlessGLES:
 
 def check_static_lint() -> None:
     bad_p = re.compile(r"\b(?:vec[234]|ivec[234]|bvec[234]|float|int|bool)\s+P\b")
+    bad_num_flag = re.compile(r"\bFLAG\s*\((?:[^()]|\([^()]*\))*,\s*[0-9]+(?:\.[0-9]*)?\s*\)")
+    bad_match_p0 = re.compile(r"\bp0(?:ActiveCut|CutNoWeak|DrawsLine|IsBlocked|IsTone|IsLine45)\s*\([^)]*\b(?:gI[A-Z]|res[0-9]?)\b")
     fn_macro_def = re.compile(r"^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)\(")
     ubo_syms = ("XBRZ_TOL", "XBRZ_DOM", "XBRZ_STEEP", "XBRZ_MINC", "XBRZ_DIAG", "TOL_E", "DOM_E", "STEEP_E")
     fn_macros = set()
@@ -608,9 +610,14 @@ def check_static_lint() -> None:
         p = os.path.join(SRC_DIR, fn)
         with open(p, "r", encoding="utf-8") as f:
             for lineno, line in enumerate(f, 1):
-                code = line.split("//", 1)[0]
+                raw = re.sub(r"^//#plain ?", "", line)
+                code = raw.split("//", 1)[0]
                 if bad_p.search(code):
                     raise RuntimeError(f"Macro shadowing `P` variable/param in {fn}:{lineno}: {line.strip()}")
+                if bad_num_flag.search(code):
+                    raise RuntimeError(f"Numeric FLAG literal in {fn}:{lineno}: {line.strip()}")
+                if fn.startswith("match") and bad_match_p0.search(code):
+                    raise RuntimeError(f"pass0 schema helper p0* applied to post-resolve word in {fn}:{lineno}: {line.strip()}")
                 if bad_ubo_arg and not code.lstrip().startswith("#") and bad_ubo_arg.search(code):
                     raise RuntimeError(
                         f"UBO parameter macro passed to function-like macro in {fn}:{lineno} "
