@@ -80,11 +80,10 @@ float onTone(vec3 X, vec3 a, vec3 b)
   float daSq = distSqY(X, a);
   return float(daSq < distSqY(X, b) && daSq <= SQ255(XBRZ_ALIKE));
 }
-#define RP(o) atRing(coord, rot * (o), A, B, C, D, E, F, G, H, I)
+#define RP(o) at5x5(coord, rot * (o))
 
 // one corner, in its own frame: Fa, Fb, O1, eStrong and pStrong are already evaluated from 3x3 registers
-float stripeLine(vec2 coord, mat2 rot, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I,
-                 vec3 Pc, float shape, vec3 Fa, vec3 Fb, vec3 O1, float eStrong, float pStrong)
+float stripeLine(vec2 coord, mat2 rot, vec3 E, vec3 Pc, float shape, vec3 Fa, vec3 Fb, vec3 O1, float eStrong, float pStrong)
 {
   vec2 e3, e4, p1, p2, p3, p4, p5, o2, o3;
   if (shape < 0.5)
@@ -146,7 +145,7 @@ vec4 diagonalStripes(vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F,
     vec2 e2 = sh < 0.5 ? vec2(-1., 1.) : (sh < 1.5 ? vec2(1., -1.) : vec2(-1., 1.));
     if (onTone(at3x3(rot * e1, A, B, C, D, E, F, G, H, I), E, Pc) * onTone(at3x3(rot * e2, A, B, C, D, E, F, G, H, I), E, Pc) <= 0.0)
       continue;
-    r += m * stripeLine(coord, rot, A, B, C, D, E, F, G, H, I, Pc, sh, Fa, Fb, O1, eStrong, pStrong);
+    r += m * stripeLine(coord, rot, E, Pc, sh, Fa, Fb, O1, eStrong, pStrong);
   }
   return r;
 }

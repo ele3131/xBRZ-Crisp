@@ -59,33 +59,14 @@
 #define eq(a,b)  (a == b)
 #define neq(a,b) (a != b)
 
-// the ring of pixels two steps from E (the 5x5 window without its corners), read lazily when needed
+// the ring of pixels two steps from E (the 5x5 window without its corners), read once in main
 vec3 N_m1_m2, N_p0_m2, N_p1_m2, N_m2_m1, N_p2_m1, N_m2_p0, N_p2_p0, N_m2_p1, N_p2_p1, N_m1_p2, N_p0_p2, N_p1_p2;
-bool gHaveRing5x5;
 float tolSq, diagSq;
 @include "color.inc"
 
 #define PY(x, y) toYCbCr(P(x, y))
 
 #define at5x5(coord, o) PY((o).x, (o).y)
-
-void ensureRing5x5(vec2 coord)
-{
-  if (gHaveRing5x5) return;
-  N_m1_m2 = PY(-1., -2.);
-  N_p0_m2 = PY( 0., -2.);
-  N_p1_m2 = PY( 1., -2.);
-  N_m2_m1 = PY(-2., -1.);
-  N_p2_m1 = PY( 2., -1.);
-  N_m2_p0 = PY(-2.,  0.);
-  N_p2_p0 = PY( 2.,  0.);
-  N_m2_p1 = PY(-2.,  1.);
-  N_p2_p1 = PY( 2.,  1.);
-  N_m1_p2 = PY(-1.,  2.);
-  N_p0_p2 = PY( 0.,  2.);
-  N_p1_p2 = PY( 1.,  2.);
-  gHaveRing5x5 = true;
-}
 
 // the pixel at offset o (components -1, 0 or 1) of the 3x3
 vec3 at3x3(vec2 o, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I)
@@ -95,21 +76,6 @@ vec3 at3x3(vec2 o, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 
   if (o.y > 0.5)
     return o.x < -0.5 ? G : (o.x > 0.5 ? I : H);
   return o.x < -0.5 ? D : (o.x > 0.5 ? F : E);
-}
-
-vec3 atRing(vec2 coord, vec2 o, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I)
-{
-  float ax = abs(o.x), ay = abs(o.y);
-  if (ax < 1.5 && ay < 1.5)
-    return at3x3(o, A, B, C, D, E, F, G, H, I);
-  if (gHaveRing5x5 && ax < 2.5 && ay < 2.5 && (ax + ay) < 3.5)
-  {
-    if (o.y < -1.5) return o.x < -0.5 ? N_m1_m2 : (o.x > 0.5 ? N_p1_m2 : N_p0_m2);
-    if (o.y >  1.5) return o.x < -0.5 ? N_m1_p2 : (o.x > 0.5 ? N_p1_p2 : N_p0_p2);
-    if (o.x < -1.5) return o.y < -0.5 ? N_m2_m1 : (o.y > 0.5 ? N_m2_p1 : N_m2_p0);
-    return o.y < -0.5 ? N_p2_m1 : (o.y > 0.5 ? N_p2_p1 : N_p2_p0);
-  }
-  return PY(o.x, o.y);
 }
 
 bool alike(vec3 a, vec3 b) { return withinEqY255(a, b, XBRZ_ALIKE); }
@@ -201,8 +167,7 @@ vec4 weakCorners(vec4 res, vec4 weak)
 // ============================================================================================
 // Computes line blend flags for a cut corner; lineTests runs only when cornerCut passes.
 float xbrzCorner(int own, int nbr0, int nbr4, float edge, float pairDSq,
-                 vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I,
-                 vec2 coord, vec2 altSOff, vec2 altTOff)
+                 vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I, vec3 altS, vec3 altT)
 {
   if (!cornerCut(own, nbr0, nbr4, edge, E, G, H, I, F, C))
     return 0.0;
@@ -211,7 +176,9 @@ float xbrzCorner(int own, int nbr0, int nbr4, float edge, float pairDSq,
   float r = 4.0;
   if (!needSh && !needSt)
     return r;
-  vec2 line = lineTestsLazy(F, G, H, C, E, pairDSq, needSh, needSt, coord, altSOff, altTOff);
+  bool alt45s = eq(altS, H) && !eq(G, H);
+  bool alt45t = eq(altT, F) && !eq(C, F);
+  vec2 line = lineTests(F, G, H, C, E, pairDSq, alt45s, alt45t);
   if (needSh) r += line.x;
   if (needSt) r += line.y;
   return r;
@@ -289,7 +256,18 @@ void main()
   vec3 G = PY(-1., 1.);
   H = toYCbCr(H);
   vec3 I = PY( 1., 1.);
-  gHaveRing5x5 = false;
+  N_m1_m2 = PY(-1., -2.);
+  N_p0_m2 = PY( 0., -2.);
+  N_p1_m2 = PY( 1., -2.);
+  N_m2_m1 = PY(-2., -1.);
+  N_p2_m1 = PY( 2., -1.);
+  N_m2_p0 = PY(-2.,  0.);
+  N_p2_p0 = PY( 2.,  0.);
+  N_m2_p1 = PY(-2.,  1.);
+  N_p2_p1 = PY( 2.,  1.);
+  N_m1_p2 = PY(-1.,  2.);
+  N_p0_p2 = PY( 0.,  2.);
+  N_p1_p2 = PY( 1.,  2.);
 
   // ============================================================================================
   // xBRZ: the reference decisions (only the line tests use DistShape and toneLine, rule 9)
@@ -318,10 +296,10 @@ void main()
   }
   ivec4 nbrBlend = blendResult * ivec4(keep1);
 
-  if (blendResult.z >= BLEND_NORMAL) { ivec4 nb = strongClean.z > 0.5 ? nbrBlend : blendResult; res.z += xbrzCorner(blendResult.z, nb.y, nb.w, min(dEF, dEH), pairSq.z, B, C, D, E, F, G, H, I, coord, vec2(-1.,  2.), vec2( 2., -1.)); }
-  if (blendResult.w >= BLEND_NORMAL) { ivec4 nb = strongClean.w > 0.5 ? nbrBlend : blendResult; res.w += xbrzCorner(blendResult.w, nb.z, nb.x, min(dEH, dED), pairSq.w, F, I, B, E, H, A, D, G, coord, vec2(-2., -1.), vec2( 1.,  2.)); }
-  if (blendResult.x >= BLEND_NORMAL) { ivec4 nb = strongClean.x > 0.5 ? nbrBlend : blendResult; res.x += xbrzCorner(blendResult.x, nb.w, nb.y, min(dED, dEB), pairSq.x, H, G, F, E, D, C, B, A, coord, vec2( 1., -2.), vec2(-2.,  1.)); }
-  if (blendResult.y >= BLEND_NORMAL) { ivec4 nb = strongClean.y > 0.5 ? nbrBlend : blendResult; res.y += xbrzCorner(blendResult.y, nb.x, nb.z, min(dEB, dEF), pairSq.y, D, A, H, E, B, I, F, C, coord, vec2( 2.,  1.), vec2(-1., -2.)); }
+  if (blendResult.z >= BLEND_NORMAL) { ivec4 nb = strongClean.z > 0.5 ? nbrBlend : blendResult; res.z += xbrzCorner(blendResult.z, nb.y, nb.w, min(dEF, dEH), pairSq.z, B, C, D, E, F, G, H, I, N_m1_p2, N_p2_m1); }
+  if (blendResult.w >= BLEND_NORMAL) { ivec4 nb = strongClean.w > 0.5 ? nbrBlend : blendResult; res.w += xbrzCorner(blendResult.w, nb.z, nb.x, min(dEH, dED), pairSq.w, F, I, B, E, H, A, D, G, N_m2_m1, N_p1_p2); }
+  if (blendResult.x >= BLEND_NORMAL) { ivec4 nb = strongClean.x > 0.5 ? nbrBlend : blendResult; res.x += xbrzCorner(blendResult.x, nb.w, nb.y, min(dED, dEB), pairSq.x, H, G, F, E, D, C, B, A, N_p1_m2, N_m2_p1); }
+  if (blendResult.y >= BLEND_NORMAL) { ivec4 nb = strongClean.y > 0.5 ? nbrBlend : blendResult; res.y += xbrzCorner(blendResult.y, nb.x, nb.z, min(dEB, dEF), pairSq.y, D, A, H, E, B, I, F, C, N_p2_p1, N_m1_m2); }
 
   vec4 second = vec4(pickSecond(dED, dEB, D, B), pickSecond(dEB, dEF, B, F), pickSecond(dEF, dEH, F, H), pickSecond(dEH, dED, H, D));
   res += 8.0 * second * vec4(greaterThan(blendResult, ivec4(0)));
@@ -351,7 +329,6 @@ void main()
     FRAG_OUT = vec4(0.0);
     return;
   }
-  ensureRing5x5(coord);
   res = diagonalRules(res, coord, A, B, C, D, E, F, G, H, I, pairSq, dE4Sq, dEB, dED, dEF, dEH);  // 2 to 7
   res = weakCorners(res, weak);                                                 // 1, weak corners
   res = lineThroughAA(res, xbrz, contrast, B, D, F, H, pairSq, dEB, dED, dEF, dEH);  // 8

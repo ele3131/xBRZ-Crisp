@@ -6,27 +6,21 @@ float strokeEnds(vec3 p, vec3 q, vec3 T, vec3 Tplus, vec2 coord, vec2 oMinus)
   return float(!alike(p, T) && !alike(q, T) && !alike(p, Tplus) && !alike(p, at5x5(coord, oMinus)));
 }
 
-float wallAt(vec2 coord, vec2 t, vec3 T,
-             vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I)
+float wallAt(vec2 coord, vec2 t, vec3 T)
 {
-  bool l = alike(T, atRing(coord, vec2(t.x - 1.0, t.y), A, B, C, D, E, F, G, H, I)),
-       r = alike(T, atRing(coord, vec2(t.x + 1.0, t.y), A, B, C, D, E, F, G, H, I)),
-       u = alike(T, atRing(coord, vec2(t.x, t.y - 1.0), A, B, C, D, E, F, G, H, I)),
-       d = alike(T, atRing(coord, vec2(t.x, t.y + 1.0), A, B, C, D, E, F, G, H, I));
-  return float((l && (r || alike(T, atRing(coord, vec2(t.x - 2.0, t.y), A, B, C, D, E, F, G, H, I))))
-            || (r && alike(T, atRing(coord, vec2(t.x + 2.0, t.y), A, B, C, D, E, F, G, H, I)))
-            || (u && (d || alike(T, atRing(coord, vec2(t.x, t.y - 2.0), A, B, C, D, E, F, G, H, I))))
-            || (d && alike(T, atRing(coord, vec2(t.x, t.y + 2.0), A, B, C, D, E, F, G, H, I))));
+  bool l = alike(T, at5x5(coord, vec2(t.x - 1.0, t.y))), r = alike(T, at5x5(coord, vec2(t.x + 1.0, t.y))),
+       u = alike(T, at5x5(coord, vec2(t.x, t.y - 1.0))), d = alike(T, at5x5(coord, vec2(t.x, t.y + 1.0)));
+  return float((l && (r || alike(T, at5x5(coord, vec2(t.x - 2.0, t.y))))) || (r && alike(T, at5x5(coord, vec2(t.x + 2.0, t.y)))) ||
+               (u && (d || alike(T, at5x5(coord, vec2(t.x, t.y - 2.0))))) || (d && alike(T, at5x5(coord, vec2(t.x, t.y + 2.0)))));
 }
 
-float runWall(vec3 E, vec2 coord, vec2 d, bool haveC2, vec3 c2in,
-              vec3 A, vec3 B, vec3 C, vec3 D, vec3 F, vec3 G, vec3 H, vec3 I)
+float runWall(vec3 E, vec2 coord, vec2 d, bool haveC2, vec3 c2in)
 {
   // caller already confirmed alike(E, d) in 3x3 registers, so start at step 2
   vec3 c2 = haveC2 ? c2in : PY(2.0 * d.x, 2.0 * d.y);
-  if (!alike(E, c2)) return wallAt(coord, 2.0 * d, c2, A, B, C, D, E, F, G, H, I);
+  if (!alike(E, c2)) return wallAt(coord, 2.0 * d, c2);
   vec3 c3 = PY(3.0 * d.x, 3.0 * d.y);
-  if (!alike(E, c3)) return wallAt(coord, 3.0 * d, c3, A, B, C, D, E, F, G, H, I);
+  if (!alike(E, c3)) return wallAt(coord, 3.0 * d, c3);
   return 1.0;
 }
 
@@ -235,10 +229,10 @@ vec4 diagWallRule4(vec4 res, vec4 before, vec2 coord, vec4 cut, vec4 changed, ve
   vec4 run = max(partner, vec4(l3CG, l3AI, l3CG, l3AI)) * runMask;
   if (dot(run, vec4(1.0)) > 0.0)
   {
-    float wCG = run.x + run.z > 0.0 ? max(alike(C, E) ? runWall(E, coord, vec2(1.0, -1.0), hTR, c2TR, A, B, C, D, F, G, H, I) : 0.0,
-                                          alike(E, G) ? runWall(E, coord, vec2(-1.0, 1.0), hBL, c2BL, A, B, C, D, F, G, H, I) : 0.0) : 0.0;
-    float wAI = run.y + run.w > 0.0 ? max(alike(E, I) ? runWall(E, coord, vec2(1.0, 1.0), hBR, c2BR, A, B, C, D, F, G, H, I) : 0.0,
-                                          alike(A, E) ? runWall(E, coord, vec2(-1.0, -1.0), hTL, c2TL, A, B, C, D, F, G, H, I) : 0.0) : 0.0;
+    float wCG = run.x + run.z > 0.0 ? max(alike(C, E) ? runWall(E, coord, vec2(1.0, -1.0), hTR, c2TR) : 0.0,
+                                          alike(E, G) ? runWall(E, coord, vec2(-1.0, 1.0), hBL, c2BL) : 0.0) : 0.0;
+    float wAI = run.y + run.w > 0.0 ? max(alike(E, I) ? runWall(E, coord, vec2(1.0, 1.0), hBR, c2BR) : 0.0,
+                                          alike(A, E) ? runWall(E, coord, vec2(-1.0, -1.0), hTL, c2TL) : 0.0) : 0.0;
     run *= vec4(wCG, wAI, wCG, wAI);
   }
   kept = max(kept, run);

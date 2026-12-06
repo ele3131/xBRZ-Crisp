@@ -675,9 +675,8 @@ float wordLine45(bool sec) { return sec ? (1.0 + BIT_LINE + BIT_SEC) : (1.0 + BI
 #define eq(a,b)  (a == b)
 #define neq(a,b) (a != b)
 
-// the ring of pixels two steps from E (the 5x5 window without its corners), read lazily when needed
+// the ring of pixels two steps from E (the 5x5 window without its corners), read once in main
 vec3 N_m1_m2, N_p0_m2, N_p1_m2, N_m2_m1, N_p2_m1, N_m2_p0, N_p2_p0, N_m2_p1, N_p2_p1, N_m1_p2, N_p0_p2, N_p1_p2;
-bool gHaveRing5x5;
 float tolSq, diagSq;
 // Rec. 2020 luma weights and chroma difference scales, shared across passes
 const vec3 LUMA_W = vec3(0.2627, 0.6780, 0.0593);
@@ -743,24 +742,6 @@ vec4 geomRamp4(vec4 a2, vec4 b2, vec4 c2, float relLim, float absLim255)
 
 #define at5x5(coord, o) PY((o).x, (o).y)
 
-void ensureRing5x5(vec2 coord)
-{
-  if (gHaveRing5x5) return;
-  N_m1_m2 = PY(-1., -2.);
-  N_p0_m2 = PY( 0., -2.);
-  N_p1_m2 = PY( 1., -2.);
-  N_m2_m1 = PY(-2., -1.);
-  N_p2_m1 = PY( 2., -1.);
-  N_m2_p0 = PY(-2.,  0.);
-  N_p2_p0 = PY( 2.,  0.);
-  N_m2_p1 = PY(-2.,  1.);
-  N_p2_p1 = PY( 2.,  1.);
-  N_m1_p2 = PY(-1.,  2.);
-  N_p0_p2 = PY( 0.,  2.);
-  N_p1_p2 = PY( 1.,  2.);
-  gHaveRing5x5 = true;
-}
-
 // the pixel at offset o (components -1, 0 or 1) of the 3x3
 vec3 at3x3(vec2 o, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I)
 {
@@ -769,21 +750,6 @@ vec3 at3x3(vec2 o, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 
   if (o.y > 0.5)
     return o.x < -0.5 ? G : (o.x > 0.5 ? I : H);
   return o.x < -0.5 ? D : (o.x > 0.5 ? F : E);
-}
-
-vec3 atRing(vec2 coord, vec2 o, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I)
-{
-  float ax = abs(o.x), ay = abs(o.y);
-  if (ax < 1.5 && ay < 1.5)
-    return at3x3(o, A, B, C, D, E, F, G, H, I);
-  if (gHaveRing5x5 && ax < 2.5 && ay < 2.5 && (ax + ay) < 3.5)
-  {
-    if (o.y < -1.5) return o.x < -0.5 ? N_m1_m2 : (o.x > 0.5 ? N_p1_m2 : N_p0_m2);
-    if (o.y >  1.5) return o.x < -0.5 ? N_m1_p2 : (o.x > 0.5 ? N_p1_p2 : N_p0_p2);
-    if (o.x < -1.5) return o.y < -0.5 ? N_m2_m1 : (o.y > 0.5 ? N_m2_p1 : N_m2_p0);
-    return o.y < -0.5 ? N_p2_m1 : (o.y > 0.5 ? N_p2_p1 : N_p2_p0);
-  }
-  return PY(o.x, o.y);
 }
 
 bool alike(vec3 a, vec3 b) { return withinEqY255(a, b, XBRZ_ALIKE); }
@@ -892,41 +858,6 @@ vec2 lineTests(vec3 a, vec3 b, vec3 c, vec3 d, vec3 E, float pairDSq, bool alt45
   return vec2(shallow, steep);
 }
 
-// Lazy corner line tests: evaluates shape + tone and only fetches alt45 texels when needed.
-vec2 lineTestsLazy(vec3 a, vec3 b, vec3 c, vec3 d, vec3 E, float pairDSq,
-                   bool needSh, bool needSt, vec2 coord, vec2 altSOff, vec2 altTOff)
-{
-  float abSq = distSqY(a, b), cdSq = distSqY(c, d), st2 = STEEP_E * STEEP_E;
-  if (!CRISP_RULES)
-    return vec2(st2 * abSq <= cdSq ? 16.0 : 0.0, st2 * cdSq <= abSq ? 64.0 : 0.0);
-  float sabSq = DistShapeSq(a, b), scdSq = DistShapeSq(c, d);
-  float shallow = 0.0;
-  if (needSh)
-  {
-    float toneSh = toneLineSq(abSq, cdSq, st2);
-    bool shH0 = (st2 * sabSq <= scdSq) && !(toneSh > 0.5 && distSqY(E, b) < abSq);
-    bool shH1 = toneSh > 0.5 && abSq > SQ255(XBRZ_FAR_TONE);
-    bool shPlain = st2 * abSq <= cdSq && pairDSq <= diagSq;
-    bool shOk = shH0 && !shH1;
-    if (!shOk && (shH0 || shPlain))
-      shOk = eq(b, c) || !eq(PY(altSOff.x, altSOff.y), c);
-    shallow = shOk ? 16.0 + 32.0 * toneSh : 0.0;
-  }
-  float steep = 0.0;
-  if (needSt)
-  {
-    float toneSt = toneLineSq(cdSq, abSq, st2);
-    bool stH0 = (st2 * scdSq <= sabSq) && !(toneSt > 0.5 && distSqY(E, d) < cdSq);
-    bool stH1 = toneSt > 0.5 && cdSq > SQ255(XBRZ_FAR_TONE);
-    bool stPlain = st2 * cdSq <= abSq && pairDSq <= diagSq;
-    bool stOk = stH0 && !stH1;
-    if (!stOk && (stH0 || stPlain))
-      stOk = eq(d, a) || !eq(PY(altTOff.x, altTOff.y), a);
-    steep = stOk ? 64.0 + 32.0 * toneSt : 0.0;
-  }
-  return vec2(shallow, steep);
-}
-
 // ============================================================================================
 // 30. Diagonal bands
 // ============================================================================================
@@ -967,7 +898,6 @@ vec4 diagonalBands(vec4 xbrz, vec4 mask, vec2 coord, vec3 A, vec3 B, vec3 C, vec
     vec3 cVH = k == 0 ? A : (k == 1 ? C : (k == 2 ? I : G));
     bool vh = eq(cV, cH);
     if (!vh && !eq(E, cVH)) continue;
-    ensureRing5x5(coord);
     vec3 cVmH  = k == 0 ? C : (k == 1 ? A : (k == 2 ? G : I));
     vec3 cHmV  = k == 0 ? G : (k == 1 ? I : (k == 2 ? C : A));
     vec3 cOpp  = k == 0 ? I : (k == 1 ? G : (k == 2 ? A : C));
@@ -1048,27 +978,21 @@ float strokeEnds(vec3 p, vec3 q, vec3 T, vec3 Tplus, vec2 coord, vec2 oMinus)
   return float(!alike(p, T) && !alike(q, T) && !alike(p, Tplus) && !alike(p, at5x5(coord, oMinus)));
 }
 
-float wallAt(vec2 coord, vec2 t, vec3 T,
-             vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I)
+float wallAt(vec2 coord, vec2 t, vec3 T)
 {
-  bool l = alike(T, atRing(coord, vec2(t.x - 1.0, t.y), A, B, C, D, E, F, G, H, I)),
-       r = alike(T, atRing(coord, vec2(t.x + 1.0, t.y), A, B, C, D, E, F, G, H, I)),
-       u = alike(T, atRing(coord, vec2(t.x, t.y - 1.0), A, B, C, D, E, F, G, H, I)),
-       d = alike(T, atRing(coord, vec2(t.x, t.y + 1.0), A, B, C, D, E, F, G, H, I));
-  return float((l && (r || alike(T, atRing(coord, vec2(t.x - 2.0, t.y), A, B, C, D, E, F, G, H, I))))
-            || (r && alike(T, atRing(coord, vec2(t.x + 2.0, t.y), A, B, C, D, E, F, G, H, I)))
-            || (u && (d || alike(T, atRing(coord, vec2(t.x, t.y - 2.0), A, B, C, D, E, F, G, H, I))))
-            || (d && alike(T, atRing(coord, vec2(t.x, t.y + 2.0), A, B, C, D, E, F, G, H, I))));
+  bool l = alike(T, at5x5(coord, vec2(t.x - 1.0, t.y))), r = alike(T, at5x5(coord, vec2(t.x + 1.0, t.y))),
+       u = alike(T, at5x5(coord, vec2(t.x, t.y - 1.0))), d = alike(T, at5x5(coord, vec2(t.x, t.y + 1.0)));
+  return float((l && (r || alike(T, at5x5(coord, vec2(t.x - 2.0, t.y))))) || (r && alike(T, at5x5(coord, vec2(t.x + 2.0, t.y)))) ||
+               (u && (d || alike(T, at5x5(coord, vec2(t.x, t.y - 2.0))))) || (d && alike(T, at5x5(coord, vec2(t.x, t.y + 2.0)))));
 }
 
-float runWall(vec3 E, vec2 coord, vec2 d, bool haveC2, vec3 c2in,
-              vec3 A, vec3 B, vec3 C, vec3 D, vec3 F, vec3 G, vec3 H, vec3 I)
+float runWall(vec3 E, vec2 coord, vec2 d, bool haveC2, vec3 c2in)
 {
   // caller already confirmed alike(E, d) in 3x3 registers, so start at step 2
   vec3 c2 = haveC2 ? c2in : PY(2.0 * d.x, 2.0 * d.y);
-  if (!alike(E, c2)) return wallAt(coord, 2.0 * d, c2, A, B, C, D, E, F, G, H, I);
+  if (!alike(E, c2)) return wallAt(coord, 2.0 * d, c2);
   vec3 c3 = PY(3.0 * d.x, 3.0 * d.y);
-  if (!alike(E, c3)) return wallAt(coord, 3.0 * d, c3, A, B, C, D, E, F, G, H, I);
+  if (!alike(E, c3)) return wallAt(coord, 3.0 * d, c3);
   return 1.0;
 }
 
@@ -1277,10 +1201,10 @@ vec4 diagWallRule4(vec4 res, vec4 before, vec2 coord, vec4 cut, vec4 changed, ve
   vec4 run = max(partner, vec4(l3CG, l3AI, l3CG, l3AI)) * runMask;
   if (dot(run, vec4(1.0)) > 0.0)
   {
-    float wCG = run.x + run.z > 0.0 ? max(alike(C, E) ? runWall(E, coord, vec2(1.0, -1.0), hTR, c2TR, A, B, C, D, F, G, H, I) : 0.0,
-                                          alike(E, G) ? runWall(E, coord, vec2(-1.0, 1.0), hBL, c2BL, A, B, C, D, F, G, H, I) : 0.0) : 0.0;
-    float wAI = run.y + run.w > 0.0 ? max(alike(E, I) ? runWall(E, coord, vec2(1.0, 1.0), hBR, c2BR, A, B, C, D, F, G, H, I) : 0.0,
-                                          alike(A, E) ? runWall(E, coord, vec2(-1.0, -1.0), hTL, c2TL, A, B, C, D, F, G, H, I) : 0.0) : 0.0;
+    float wCG = run.x + run.z > 0.0 ? max(alike(C, E) ? runWall(E, coord, vec2(1.0, -1.0), hTR, c2TR) : 0.0,
+                                          alike(E, G) ? runWall(E, coord, vec2(-1.0, 1.0), hBL, c2BL) : 0.0) : 0.0;
+    float wAI = run.y + run.w > 0.0 ? max(alike(E, I) ? runWall(E, coord, vec2(1.0, 1.0), hBR, c2BR) : 0.0,
+                                          alike(A, E) ? runWall(E, coord, vec2(-1.0, -1.0), hTL, c2TL) : 0.0) : 0.0;
     run *= vec4(wCG, wAI, wCG, wAI);
   }
   kept = max(kept, run);
@@ -1461,11 +1385,10 @@ float onTone(vec3 X, vec3 a, vec3 b)
   float daSq = distSqY(X, a);
   return float(daSq < distSqY(X, b) && daSq <= SQ255(XBRZ_ALIKE));
 }
-#define RP(o) atRing(coord, rot * (o), A, B, C, D, E, F, G, H, I)
+#define RP(o) at5x5(coord, rot * (o))
 
 // one corner, in its own frame: Fa, Fb, O1, eStrong and pStrong are already evaluated from 3x3 registers
-float stripeLine(vec2 coord, mat2 rot, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I,
-                 vec3 Pc, float shape, vec3 Fa, vec3 Fb, vec3 O1, float eStrong, float pStrong)
+float stripeLine(vec2 coord, mat2 rot, vec3 E, vec3 Pc, float shape, vec3 Fa, vec3 Fb, vec3 O1, float eStrong, float pStrong)
 {
   vec2 e3, e4, p1, p2, p3, p4, p5, o2, o3;
   if (shape < 0.5)
@@ -1527,7 +1450,7 @@ vec4 diagonalStripes(vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F,
     vec2 e2 = sh < 0.5 ? vec2(-1., 1.) : (sh < 1.5 ? vec2(1., -1.) : vec2(-1., 1.));
     if (onTone(at3x3(rot * e1, A, B, C, D, E, F, G, H, I), E, Pc) * onTone(at3x3(rot * e2, A, B, C, D, E, F, G, H, I), E, Pc) <= 0.0)
       continue;
-    r += m * stripeLine(coord, rot, A, B, C, D, E, F, G, H, I, Pc, sh, Fa, Fb, O1, eStrong, pStrong);
+    r += m * stripeLine(coord, rot, E, Pc, sh, Fa, Fb, O1, eStrong, pStrong);
   }
   return r;
 }
@@ -1654,8 +1577,7 @@ vec4 lineInOtherColor(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3
 // ============================================================================================
 // Computes line blend flags for a cut corner; lineTests runs only when cornerCut passes.
 float xbrzCorner(int own, int nbr0, int nbr4, float edge, float pairDSq,
-                 vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I,
-                 vec2 coord, vec2 altSOff, vec2 altTOff)
+                 vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I, vec3 altS, vec3 altT)
 {
   if (!cornerCut(own, nbr0, nbr4, edge, E, G, H, I, F, C))
     return 0.0;
@@ -1664,7 +1586,9 @@ float xbrzCorner(int own, int nbr0, int nbr4, float edge, float pairDSq,
   float r = 4.0;
   if (!needSh && !needSt)
     return r;
-  vec2 line = lineTestsLazy(F, G, H, C, E, pairDSq, needSh, needSt, coord, altSOff, altTOff);
+  bool alt45s = eq(altS, H) && !eq(G, H);
+  bool alt45t = eq(altT, F) && !eq(C, F);
+  vec2 line = lineTests(F, G, H, C, E, pairDSq, alt45s, alt45t);
   if (needSh) r += line.x;
   if (needSt) r += line.y;
   return r;
@@ -1783,7 +1707,18 @@ void main()
   vec3 G = PY(-1., 1.);
   H = toYCbCr(H);
   vec3 I = PY( 1., 1.);
-  gHaveRing5x5 = false;
+  N_m1_m2 = PY(-1., -2.);
+  N_p0_m2 = PY( 0., -2.);
+  N_p1_m2 = PY( 1., -2.);
+  N_m2_m1 = PY(-2., -1.);
+  N_p2_m1 = PY( 2., -1.);
+  N_m2_p0 = PY(-2.,  0.);
+  N_p2_p0 = PY( 2.,  0.);
+  N_m2_p1 = PY(-2.,  1.);
+  N_p2_p1 = PY( 2.,  1.);
+  N_m1_p2 = PY(-1.,  2.);
+  N_p0_p2 = PY( 0.,  2.);
+  N_p1_p2 = PY( 1.,  2.);
 
   // ============================================================================================
   // xBRZ: the reference decisions (only the line tests use DistShape and toneLine, rule 9)
@@ -1812,10 +1747,10 @@ void main()
   }
   ivec4 nbrBlend = blendResult * ivec4(keep1);
 
-  if (blendResult.z >= BLEND_NORMAL) { ivec4 nb = strongClean.z > 0.5 ? nbrBlend : blendResult; res.z += xbrzCorner(blendResult.z, nb.y, nb.w, min(dEF, dEH), pairSq.z, B, C, D, E, F, G, H, I, coord, vec2(-1.,  2.), vec2( 2., -1.)); }
-  if (blendResult.w >= BLEND_NORMAL) { ivec4 nb = strongClean.w > 0.5 ? nbrBlend : blendResult; res.w += xbrzCorner(blendResult.w, nb.z, nb.x, min(dEH, dED), pairSq.w, F, I, B, E, H, A, D, G, coord, vec2(-2., -1.), vec2( 1.,  2.)); }
-  if (blendResult.x >= BLEND_NORMAL) { ivec4 nb = strongClean.x > 0.5 ? nbrBlend : blendResult; res.x += xbrzCorner(blendResult.x, nb.w, nb.y, min(dED, dEB), pairSq.x, H, G, F, E, D, C, B, A, coord, vec2( 1., -2.), vec2(-2.,  1.)); }
-  if (blendResult.y >= BLEND_NORMAL) { ivec4 nb = strongClean.y > 0.5 ? nbrBlend : blendResult; res.y += xbrzCorner(blendResult.y, nb.x, nb.z, min(dEB, dEF), pairSq.y, D, A, H, E, B, I, F, C, coord, vec2( 2.,  1.), vec2(-1., -2.)); }
+  if (blendResult.z >= BLEND_NORMAL) { ivec4 nb = strongClean.z > 0.5 ? nbrBlend : blendResult; res.z += xbrzCorner(blendResult.z, nb.y, nb.w, min(dEF, dEH), pairSq.z, B, C, D, E, F, G, H, I, N_m1_p2, N_p2_m1); }
+  if (blendResult.w >= BLEND_NORMAL) { ivec4 nb = strongClean.w > 0.5 ? nbrBlend : blendResult; res.w += xbrzCorner(blendResult.w, nb.z, nb.x, min(dEH, dED), pairSq.w, F, I, B, E, H, A, D, G, N_m2_m1, N_p1_p2); }
+  if (blendResult.x >= BLEND_NORMAL) { ivec4 nb = strongClean.x > 0.5 ? nbrBlend : blendResult; res.x += xbrzCorner(blendResult.x, nb.w, nb.y, min(dED, dEB), pairSq.x, H, G, F, E, D, C, B, A, N_p1_m2, N_m2_p1); }
+  if (blendResult.y >= BLEND_NORMAL) { ivec4 nb = strongClean.y > 0.5 ? nbrBlend : blendResult; res.y += xbrzCorner(blendResult.y, nb.x, nb.z, min(dEB, dEF), pairSq.y, D, A, H, E, B, I, F, C, N_p2_p1, N_m1_m2); }
 
   vec4 second = vec4(pickSecond(dED, dEB, D, B), pickSecond(dEB, dEF, B, F), pickSecond(dEF, dEH, F, H), pickSecond(dEH, dED, H, D));
   res += 8.0 * second * vec4(greaterThan(blendResult, ivec4(0)));
@@ -1845,7 +1780,6 @@ void main()
     FRAG_OUT = vec4(0.0);
     return;
   }
-  ensureRing5x5(coord);
   res = diagonalRules(res, coord, A, B, C, D, E, F, G, H, I, pairSq, dE4Sq, dEB, dED, dEF, dEH);  // 2 to 7
   res = weakCorners(res, weak);                                                 // 1, weak corners
   res = lineThroughAA(res, xbrz, contrast, B, D, F, H, pairSq, dEB, dED, dEF, dEH);  // 8

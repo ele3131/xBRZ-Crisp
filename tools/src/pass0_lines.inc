@@ -50,41 +50,6 @@ vec2 lineTests(vec3 a, vec3 b, vec3 c, vec3 d, vec3 E, float pairDSq, bool alt45
   return vec2(shallow, steep);
 }
 
-// Lazy corner line tests: evaluates shape + tone and only fetches alt45 texels when needed.
-vec2 lineTestsLazy(vec3 a, vec3 b, vec3 c, vec3 d, vec3 E, float pairDSq,
-                   bool needSh, bool needSt, vec2 coord, vec2 altSOff, vec2 altTOff)
-{
-  float abSq = distSqY(a, b), cdSq = distSqY(c, d), st2 = STEEP_E * STEEP_E;
-  if (!CRISP_RULES)
-    return vec2(st2 * abSq <= cdSq ? 16.0 : 0.0, st2 * cdSq <= abSq ? 64.0 : 0.0);
-  float sabSq = DistShapeSq(a, b), scdSq = DistShapeSq(c, d);
-  float shallow = 0.0;
-  if (needSh)
-  {
-    float toneSh = toneLineSq(abSq, cdSq, st2);
-    bool shH0 = (st2 * sabSq <= scdSq) && !(toneSh > 0.5 && distSqY(E, b) < abSq);
-    bool shH1 = toneSh > 0.5 && abSq > SQ255(XBRZ_FAR_TONE);
-    bool shPlain = st2 * abSq <= cdSq && pairDSq <= diagSq;
-    bool shOk = shH0 && !shH1;
-    if (!shOk && (shH0 || shPlain))
-      shOk = eq(b, c) || !eq(PY(altSOff.x, altSOff.y), c);
-    shallow = shOk ? 16.0 + 32.0 * toneSh : 0.0;
-  }
-  float steep = 0.0;
-  if (needSt)
-  {
-    float toneSt = toneLineSq(cdSq, abSq, st2);
-    bool stH0 = (st2 * scdSq <= sabSq) && !(toneSt > 0.5 && distSqY(E, d) < cdSq);
-    bool stH1 = toneSt > 0.5 && cdSq > SQ255(XBRZ_FAR_TONE);
-    bool stPlain = st2 * cdSq <= abSq && pairDSq <= diagSq;
-    bool stOk = stH0 && !stH1;
-    if (!stOk && (stH0 || stPlain))
-      stOk = eq(d, a) || !eq(PY(altTOff.x, altTOff.y), a);
-    steep = stOk ? 64.0 + 32.0 * toneSt : 0.0;
-  }
-  return vec2(shallow, steep);
-}
-
 // ============================================================================================
 // 30. Diagonal bands
 // ============================================================================================
@@ -125,7 +90,6 @@ vec4 diagonalBands(vec4 xbrz, vec4 mask, vec2 coord, vec3 A, vec3 B, vec3 C, vec
     vec3 cVH = k == 0 ? A : (k == 1 ? C : (k == 2 ? I : G));
     bool vh = eq(cV, cH);
     if (!vh && !eq(E, cVH)) continue;
-    ensureRing5x5(coord);
     vec3 cVmH  = k == 0 ? C : (k == 1 ? A : (k == 2 ? G : I));
     vec3 cHmV  = k == 0 ? G : (k == 1 ? I : (k == 2 ? C : A));
     vec3 cOpp  = k == 0 ? I : (k == 1 ? G : (k == 2 ? A : C));
