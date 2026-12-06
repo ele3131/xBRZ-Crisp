@@ -437,12 +437,12 @@ layout(set = 0, binding = 3) uniform sampler2D xbrz_crisp_refpass;
 //#plain #define P(x,y) texelFetch(xbrz_fs_refpass, clamp(ipx + ivec2(int(x), int(y)), ivec2(0), maxOrig), 0).rgb
 #define OUT_SIZE params.OutputSize
 #define INFO_CENTER texelFetch(Source, ipx, 0)""",
-            "@PASS1_COORDS@": """  vec2 scale = vScale;
+            "@PASS1_COORDS@": """  ivec2 maxOrig = ivec2(ORIG_SIZE.xy) - ivec2(1);
+  ivec2 ipx = clamp(ivec2(floor(vPx)), ivec2(0), maxOrig);""",
+            "@PASS1_POS@": """  vec2 scale = vScale;
   vec3 scK = vScK.xyz;
   float scArea = vScK.w;
-  ivec2 maxOrig = ivec2(ORIG_SIZE.xy) - ivec2(1);
-  ivec2 ipx = clamp(ivec2(floor(vPx)), ivec2(0), maxOrig);""",
-            "@PASS1_POS@": """  vec2 pos = clamp(vPx - vec2(ipx), vec2(0.0), vec2(1.0)) - vec2(0.5);""",
+  vec2 pos = clamp(vPx - vec2(ipx), vec2(0.0), vec2(1.0)) - vec2(0.5);""",
         }
 
     vtx = glsl_vertex("TexCoord.xy")
@@ -658,10 +658,7 @@ uniform COMPAT_PRECISION vec2 PassPrev4InputSize;
 #define INFO(uv) COMPAT_TEXTURE(Texture, uv)
 #define INFO_CENTER INFO(coord)
 #endif""",
-        "@PASS1_COORDS@": """  vec2 scale = TEX0.zw;
-  vec3 scK = TEX1.xyz;
-  float scArea = TEX1.w;
-#if __VERSION__ >= 300
+        "@PASS1_COORDS@": """#if __VERSION__ >= 300
   ivec2 maxOrig = ivec2(ORIG_INPUT_SIZE) - ivec2(1);
   ivec2 ipx = clamp(ivec2(floor(vTexCoord)), ivec2(0), maxOrig);
 #else
@@ -672,7 +669,10 @@ uniform COMPAT_PRECISION vec2 PassPrev4InputSize;
   vec2 coord = (ipxF + vec2(0.5)) * srcInv;
   vec2 ocoord = (ipxF + vec2(0.5)) * origInv;
 #endif""",
-        "@PASS1_POS@": """#if __VERSION__ >= 300
+        "@PASS1_POS@": """  vec2 scale = TEX0.zw;
+  vec3 scK = TEX1.xyz;
+  float scArea = TEX1.w;
+#if __VERSION__ >= 300
   vec2 pos = clamp(vTexCoord - vec2(ipx), vec2(0.0), vec2(1.0)) - vec2(0.5);
 #else
   vec2 pos = clamp(vTexCoord - ipxF, vec2(0.0), vec2(1.0)) - vec2(0.5);

@@ -164,9 +164,6 @@ void main()
   //                      D|E|F
   //                      -|H|-
 
-  vec2 scale = vScale;
-  vec3 scK = vScK.xyz;
-  float scArea = vScK.w;
   ivec2 maxOrig = ivec2(ORIG_SIZE.xy) - ivec2(1);
   ivec2 ipx = clamp(ivec2(floor(vPx)), ivec2(0), maxOrig);
 
@@ -179,250 +176,216 @@ void main()
     return;
   }
 
+  vec2 scale = vScale;
+  vec3 scK = vScK.xyz;
+  float scArea = vScK.w;
   vec2 pos = clamp(vPx - vec2(ipx), vec2(0.0), vec2(1.0)) - vec2(0.5);
   // Vectorized exact signed distance (pre-scaled by INV_SQRT2) for all 4 corners in canonical BR frame
   vec4 px = vec4(-pos.x, -pos.y,  pos.x,  pos.y);
   vec4 py = vec4(-pos.y,  pos.x,  pos.y, -pos.x);
   vec4 pSum = px + py;
 
+  vec4 d = vec4(0.0);
+  MP vec4 isCut = vec4(0.0);
+  MP vec4 t = vec4(0.0);
+
   // Coherent early-out for plain/45-deg pixels (all channels < 16): no 2:1/3:1/4:1/arc45/arc21 possible
   bool hasHiFlags = any(greaterThan(rawInfo, vec4(15.5 / 255.0)));
   if (!hasHiFlags)
   {
-    vec4 d45 = (pSum - 0.5) * scK.x;
-    MP vec4 isC = vec4(greaterThan(rawInfo, vec4(0.0)));
-    MP vec4 t45 = isC * clamp(d45 + 0.5, 0.0, 1.0);
-    if (dot(t45, vec4(1.0)) <= 1e-4)
+    d = (pSum - 0.5) * scK.x;
+    isCut = vec4(greaterThan(rawInfo, vec4(0.0)));
+    t = isCut * clamp(d + 0.5, 0.0, 1.0);
+//#crisp{
+    if (dot(t, vec4(1.0)) <= 0.0057)
+//#crisp}
+//#plain     if (dot(t, vec4(1.0)) <= 1e-4)
     {
       FRAG_OUT = vec4(P_CENTER, 1.0);
       return;
     }
+  }
+
+  // Single decode of rawInfo (4.3)
+#if __VERSION__ >= 300
+  uvec4 iw = uvec4(rawInfo * 255.0 + 0.5);
+#else
+  vec4 info = floor(rawInfo * 255.0 + 0.5);
+#endif
+
 //#crisp{
-    // Pure 45-deg line fast path (~40% of non-zero pixels): skips tip, sh/st, longL, and all C1 curves
+  // Pure 45-deg line fast path (~40% of non-zero pixels): skips tip, sh/st, longL, and all C1 curves
+  bool isPure45 = false;
+  if (!hasHiFlags)
+  {
 #if __VERSION__ >= 300
-    uvec4 iw45 = uvec4(rawInfo * 255.0 + 0.5);
-    bool isPure45 = all(equal(iw45 & uvec4(4u), uvec4(notEqual(iw45, uvec4(0u))) * 4u));
+    isPure45 = all(equal(iw & uvec4(4u), uvec4(notEqual(iw, uvec4(0u))) * 4u));
 #else
-    vec4 info45 = floor(rawInfo * 255.0 + 0.5);
-    bool isPure45 = dot(isC * (1.0 - FLAG(info45, BIT_LINE)), vec4(1.0)) < 0.5;
+    isPure45 = dot(isCut * (1.0 - FLAG(info, BIT_LINE)), vec4(1.0)) < 0.5;
 #endif
-    if (isPure45)
+  }
+  if (!isPure45)
+//#crisp}
+  {
+    // info Mapping: x|y|
+    //               w|z|
+#if __VERSION__ >= 300
+    uvec4 blU = iw & 3u;
+    isCut = vec4(notEqual(blU, uvec4(0u)));
+    MP vec4 doLineBlend = vec4((iw >> 2u) & 1u);
+//#crisp{
+    MP vec4 isTip = vec4(equal(blU, uvec4(3u)));
+//#crisp}
+#else
+    vec4 blendResult = BLEND(info);
+    isCut = vec4(greaterThan(blendResult, vec4(0.0)));
+    vec4 doLineBlend = FLAG(info, BIT_LINE);
+//#crisp{
+    vec4 isTip = vec4(equal(blendResult, vec4(3.0)));
+//#crisp}
+#endif
+
+//#crisp{
+    vec4 dPlain = mix(vec4(INV_SQRT2), vec4(INV_SQRT2 * (1.0 + XBRZ_TIPK)), isTip);
+    d = (pSum - mix(dPlain, vec4(0.5), doLineBlend)) * scK.x;
+//#crisp}
+//#plain     d = (pSum - mix(vec4(INV_SQRT2), vec4(0.5), doLineBlend)) * scK.x;
+    MP vec4 haveShallowLine = vec4(0.0);
+    MP vec4 haveSteepLine = vec4(0.0);
+#if __VERSION__ >= 300
+    if (hasHiFlags && any(notEqual(iw & uvec4(80u), uvec4(0u))))
     {
-      MP vec4 ratios = t45 * t45 * (3.0 - 2.0 * t45);
-      MP float sumR = dot(ratios, vec4(1.0));
-      if (sumR <= 1e-4)
-      {
-        FRAG_OUT = vec4(P_CENTER, 1.0);
-        return;
-      }
-#if __VERSION__ >= 300
-      MP vec4 secondPix = vec4((iw45 >> 3u) & 1u);
+      haveShallowLine = vec4((iw >> 4u) & 1u);
+      haveSteepLine = vec4((iw >> 6u) & 1u);
 #else
-      MP vec4 secondPix = FLAG(info45, BIT_SEC);
+    if (hasHiFlags)
+    {
+      haveShallowLine = FLAG(info, BIT_SHALLOW);
+      haveSteepLine = FLAG(info, BIT_STEEP);
+      if (dot(doLineBlend * (haveShallowLine + haveSteepLine), vec4(1.0)) > 0.0)
 #endif
-      MP vec4 om = 1.0 - ratios;
-      MP float keepE = (om.x * om.y) * (om.z * om.w);
-      MP float maxR = max(max(ratios.x, ratios.y), max(ratios.z, ratios.w));
-      MP vec4 w = ratios;
-      MP float sumW = sumR;
-      if (sumR > maxR + 1e-4)
       {
-        vec4 dAct = mix(vec4(-1e4), d45, isC);
-        float dMax = max(max(dAct.x, dAct.y), max(dAct.z, dAct.w));
-        MP vec4 dw = clamp(1.0 - (dMax - d45), 0.0, 1.0);
-        w = ratios * (dw * dw);
-        sumW = dot(w, vec4(1.0));
-      }
-      MP float wF = w.z * (1.0 - secondPix.z) + w.y * secondPix.y;
-      MP float wH = w.z * secondPix.z         + w.w * (1.0 - secondPix.w);
-      MP float wB = w.y * (1.0 - secondPix.y) + w.x * secondPix.x;
-      MP float wD = w.x * (1.0 - secondPix.x) + w.w * secondPix.w;
-      MP vec4 posW = vec4(greaterThan(vec4(wF, wH, wB, wD), vec4(0.0)));
-      MP vec3 res;
-      if (dot(posW, vec4(1.0)) < 1.5)
-      {
+        vec4 dSh = (px + 2.0 * py - 0.5) * scK.yzyz;
+        vec4 dSt = (2.0 * px + py - 0.5) * scK.zyzy;
+        vec4 dLine = mix(mix(d, dSh, haveShallowLine),
+                         mix(dSt, max(dSh, dSt), haveShallowLine),
+                         haveSteepLine);
+        d = mix(d, dLine, doLineBlend);
+//#crisp{
 #if __VERSION__ >= 300
-        ivec2 off = ivec2(int(wF > 0.0) - int(wD > 0.0), int(wH > 0.0) - int(wB > 0.0));
-        res = P(off.x, off.y);
+        if (any(notEqual((iw >> 5u) & 1u, (iw >> 7u) & 1u)))
+        {
+          MP vec4 longL = vec4(((iw >> 5u) & 1u) | (((iw >> 7u) & 1u) << 1u));
+          MP vec4 blendResult = vec4(blU);
 #else
-        vec2 off = vec2(posW.x - posW.w, posW.y - posW.z);
-        res = P(off.x, off.y);
+        if (any(greaterThan(info, vec4(31.5))))
+        {
+          vec4 longL = FLAG(info, BIT_LONG3) + 2.0 * FLAG(info, BIT_LONG4);
 #endif
+          MP vec4 isLong = isCut * doLineBlend * min(haveShallowLine + haveSteepLine, vec4(1.0))
+                         * vec4(greaterThan(longL, vec4(0.0))) * vec4(lessThan(longL, vec4(2.5)));
+          if (dot(isLong, vec4(1.0)) > 0.0)
+          {
+            float sx2 = scale.x * scale.x, sy2 = scale.y * scale.y;
+            vec4 shiftA = vec4(equal(blendResult, vec4(2.0)));
+            vec4 ox = (0.5 + shiftA) * haveShallowLine;
+            vec4 oy = (0.5 + shiftA) * (1.0 - haveShallowLine);
+            vec4 dx = 1.0 + haveShallowLine * (1.0 + longL);
+            vec4 dy = 1.0 + haveSteepLine * (1.0 + longL);
+            vec4 scX2 = vec4(sx2, sy2, sx2, sy2);
+            vec4 scY2 = vec4(sy2, sx2, sy2, sx2);
+            vec4 dLong = scArea * ((px - ox) * dy + (py - oy) * dx) * inversesqrt(dx * dx * scX2 + dy * dy * scY2);
+            d = mix(d, dLong, isLong);
+          }
+        }
+//#crisp}
+      }
+    }
+
+    // Exact smoothstep(-INV_SQRT2, INV_SQRT2, d_raw): d is already multiplied by INV_SQRT2.
+    // sdCornerArc * scArc <= d_lin always; for BIT_ARC21, dp > -0.5 implies d_lin > -1.0 at any aspect ratio.
+    t = isCut * clamp(d + 0.5, 0.0, 1.0);
+//#crisp{
+    MP vec4 isArc21 = vec4(0.0);
+    if (hasHiFlags)
+    {
+#if __VERSION__ >= 300
+      isArc21 = vec4(equal(iw & uvec4(164u), uvec4(164u)));
+#else
+      if (any(greaterThan(info, vec4(159.5))))
+        isArc21 = doLineBlend * FLAG(info, BIT_LONG3) * FLAG(info, BIT_LONG4);
+#endif
+    }
+    MP vec4 act21 = isArc21 * vec4(greaterThan(d, vec4(-1.0)));
+    if (dot(t + act21, vec4(1.0)) <= 0.0057)
+//#crisp}
+//#plain     if (dot(t, vec4(1.0)) <= 1e-4)
+    {
+      FRAG_OUT = vec4(P_CENTER, 1.0);
+      return;
+    }
+
+//#crisp{
+    // Zero-neighbor-fetch C1 curves on surviving corners only:
+    // plain bevels (doLineBlend == 0), isolated flat-wall 45-deg corners (BIT_ARC45),
+    // and strictly convex flat -> 2:1 -> 45-deg curves (BIT_ARC21).
+    MP vec4 isSurv = vec4(greaterThan(t, vec4(0.0)));
+    MP vec4 act45 = vec4(0.0);
+    if (hasHiFlags)
+    {
+#if __VERSION__ >= 300
+      act45 = isSurv * vec4(equal(iw & uvec4(244u), uvec4(36u)));
+#else
+      if (any(greaterThan(info, vec4(31.5))))
+        act45 = isSurv * doLineBlend * (1.0 - haveShallowLine) * (1.0 - haveSteepLine) * FLAG(info, BIT_ARC45) * (1.0 - FLAG(info, BIT_LONG4));
+#endif
+    }
+    MP vec4 actArc = isSurv * (1.0 - doLineBlend) + act45;
+    MP float nArc = dot(actArc, vec4(1.0));
+    if (nArc > 0.0)
+    {
+      float scArc = scK.x * 1.4142135623730951;
+      MP vec4 rArc = mix(mix(vec4(1.0 - INV_SQRT2), vec4(1.0 - INV_SQRT2 * (1.0 + XBRZ_TIPK)), isTip), vec4(0.5), act45);
+      if (nArc < 1.5)
+      {
+        float d1 = sdCornerArc(dot(px, actArc), dot(py, actArc), dot(rArc, actArc)) * scArc;
+        d = mix(d, vec4(d1), actArc);
       }
       else
       {
-        MP vec3 accCol = vec3(0.0);
-        if (wF > 0.0) accCol += wF * P( 1., 0.);
-        if (wH > 0.0) accCol += wH * P( 0., 1.);
-        if (wB > 0.0) accCol += wB * P( 0.,-1.);
-        if (wD > 0.0) accCol += wD * P(-1., 0.);
-        res = accCol / sumW;
+        if (actArc.x > 0.5) d.x = sdCornerArc(px.x, py.x, rArc.x) * scArc;
+        if (actArc.y > 0.5) d.y = sdCornerArc(px.y, py.y, rArc.y) * scArc;
+        if (actArc.z > 0.5) d.z = sdCornerArc(px.z, py.z, rArc.z) * scArc;
+        if (actArc.w > 0.5) d.w = sdCornerArc(px.w, py.w, rArc.w) * scArc;
       }
-      if (keepE > 1e-4) res = mix(P_CENTER, res, 1.0 - keepE);
-      FRAG_OUT = vec4(res, 1.0);
-      return;
+      t = isCut * clamp(d + 0.5, 0.0, 1.0);
     }
-//#crisp}
-  }
-
-  // info Mapping: x|y|
-  //               w|z|
-#if __VERSION__ >= 300
-  uvec4 iw = uvec4(rawInfo * 255.0 + 0.5);
-  uvec4 blU = iw & 3u;
-  MP vec4 isCut = vec4(notEqual(blU, uvec4(0u)));
-  MP vec4 doLineBlend = vec4((iw >> 2u) & 1u);
-//#crisp{
-  MP vec4 tip = 1.0 + XBRZ_TIPK * vec4(equal(blU, uvec4(3u)));
-//#crisp}
-#else
-  vec4 info = floor(rawInfo * 255.0 + 0.5);
-  vec4 blendResult = BLEND(info);
-  vec4 isCut = vec4(greaterThan(blendResult, vec4(0.0)));
-  vec4 doLineBlend = FLAG(info, BIT_LINE);
-//#crisp{
-  vec4 tip = 1.0 + XBRZ_TIPK * vec4(equal(blendResult, vec4(3.0)));
-//#crisp}
-#endif
-
-//#crisp{
-  vec4 d = (pSum - mix(INV_SQRT2 * tip, vec4(0.5), doLineBlend)) * scK.x;
-//#crisp}
-//#plain   vec4 d = (pSum - mix(vec4(INV_SQRT2), vec4(0.5), doLineBlend)) * scK.x;
-  MP vec4 haveShallowLine = vec4(0.0);
-  MP vec4 haveSteepLine = vec4(0.0);
-#if __VERSION__ >= 300
-  if (hasHiFlags && any(notEqual(iw & uvec4(80u), uvec4(0u))))
-  {
-    haveShallowLine = vec4((iw >> 4u) & 1u);
-    haveSteepLine = vec4((iw >> 6u) & 1u);
-#else
-  if (hasHiFlags)
-  {
-    haveShallowLine = FLAG(info, BIT_SHALLOW);
-    haveSteepLine = FLAG(info, BIT_STEEP);
-    if (dot(doLineBlend * (haveShallowLine + haveSteepLine), vec4(1.0)) > 0.0)
-#endif
+    MP float n21 = dot(act21, vec4(1.0));
+    if (n21 > 0.0)
     {
-      vec4 dSh = (px + 2.0 * py - 0.5) * scK.yzyz;
-      vec4 dSt = (2.0 * px + py - 0.5) * scK.zyzy;
-      vec4 dLine = mix(mix(d, dSh, haveShallowLine),
-                       mix(dSt, max(dSh, dSt), haveShallowLine),
-                       haveSteepLine);
-      d = mix(d, dLine, doLineBlend);
-//#crisp{
-#if __VERSION__ >= 300
-      if (any(notEqual((iw >> 5u) & 1u, (iw >> 7u) & 1u)))
+      if (n21 < 1.5)
       {
-        MP vec4 longL = vec4(((iw >> 5u) & 1u) | (((iw >> 7u) & 1u) << 1u));
-        MP vec4 blendResult = vec4(blU);
-#else
-      if (any(greaterThan(info, vec4(31.5))))
-      {
-        vec4 longL = FLAG(info, BIT_LONG3) + 2.0 * FLAG(info, BIT_LONG4);
-#endif
-        MP vec4 isLong = isCut * doLineBlend * min(haveShallowLine + haveSteepLine, vec4(1.0))
-                       * vec4(greaterThan(longL, vec4(0.0))) * vec4(lessThan(longL, vec4(2.5)));
-        if (dot(isLong, vec4(1.0)) > 0.0)
-        {
-          float sx2 = scale.x * scale.x, sy2 = scale.y * scale.y;
-          vec4 shiftA = vec4(equal(blendResult, vec4(2.0)));
-          vec4 ox = (0.5 + shiftA) * haveShallowLine;
-          vec4 oy = (0.5 + shiftA) * (1.0 - haveShallowLine);
-          vec4 dx = 1.0 + haveShallowLine * (1.0 + longL);
-          vec4 dy = 1.0 + haveSteepLine * (1.0 + longL);
-          vec4 scX2 = vec4(sx2, sy2, sx2, sy2);
-          vec4 scY2 = vec4(sy2, sx2, sy2, sx2);
-          vec4 dLong = scArea * ((px - ox) * dy + (py - oy) * dx) * inversesqrt(dx * dx * scX2 + dy * dy * scY2);
-          d = mix(d, dLong, isLong);
-        }
+        bool isSh = dot(haveShallowLine, act21) > 0.5;
+        float cpx = dot(isSh ? px : py, act21);
+        float cpy = dot(isSh ? py : px, act21);
+        bool isH = dot(vec4(1.0, 0.0, 1.0, 0.0), act21) > 0.5;
+        vec2 sc = (isH == isSh) ? scale : scale.yx;
+        float d1 = sdParab21(cpx, cpy, sc, scArea);
+        d = mix(d, vec4(d1), act21);
       }
-//#crisp}
+      else
+      {
+        vec2 sc_x = scale, sc_y = scale.yx;
+        if (act21.x > 0.5) d.x = haveShallowLine.x > 0.5 ? sdParab21(px.x, py.x, sc_x, scArea) : sdParab21(py.x, px.x, sc_y, scArea);
+        if (act21.y > 0.5) d.y = haveShallowLine.y > 0.5 ? sdParab21(px.y, py.y, sc_y, scArea) : sdParab21(py.y, px.y, sc_x, scArea);
+        if (act21.z > 0.5) d.z = haveShallowLine.z > 0.5 ? sdParab21(px.z, py.z, sc_x, scArea) : sdParab21(py.z, px.z, sc_y, scArea);
+        if (act21.w > 0.5) d.w = haveShallowLine.w > 0.5 ? sdParab21(px.w, py.w, sc_y, scArea) : sdParab21(py.w, px.w, sc_x, scArea);
+      }
+      t = isCut * clamp(d + 0.5, 0.0, 1.0);
     }
+//#crisp}
   }
 
-  // Exact smoothstep(-INV_SQRT2, INV_SQRT2, d_raw): d is already multiplied by INV_SQRT2.
-  // sdCornerArc * scArc <= d_lin always; for BIT_ARC21, dp > -0.5 implies d_lin > -1.0 at any aspect ratio.
-  MP vec4 t = isCut * clamp(d + 0.5, 0.0, 1.0);
-//#crisp{
-  MP vec4 isArc21 = vec4(0.0);
-  if (hasHiFlags)
-  {
-#if __VERSION__ >= 300
-    isArc21 = vec4(equal(iw & uvec4(164u), uvec4(164u)));
-#else
-    if (any(greaterThan(info, vec4(159.5))))
-      isArc21 = doLineBlend * FLAG(info, BIT_LONG3) * FLAG(info, BIT_LONG4);
-#endif
-  }
-  MP vec4 act21 = isArc21 * vec4(greaterThan(d, vec4(-1.0)));
-  if (dot(t + act21, vec4(1.0)) <= 1e-4)
-//#crisp}
-//#plain   if (dot(t, vec4(1.0)) <= 1e-4)
-  {
-    FRAG_OUT = vec4(P_CENTER, 1.0);
-    return;
-  }
-
-//#crisp{
-  // Zero-neighbor-fetch C1 curves on surviving corners only:
-  // plain bevels (doLineBlend == 0), isolated flat-wall 45-deg corners (BIT_ARC45),
-  // and strictly convex flat -> 2:1 -> 45-deg curves (BIT_ARC21).
-  MP vec4 isSurv = vec4(greaterThan(t, vec4(0.0)));
-  MP vec4 act45 = vec4(0.0);
-  if (hasHiFlags)
-  {
-#if __VERSION__ >= 300
-    act45 = isSurv * vec4(equal(iw & uvec4(244u), uvec4(36u)));
-#else
-    if (any(greaterThan(info, vec4(31.5))))
-      act45 = isSurv * doLineBlend * (1.0 - haveShallowLine) * (1.0 - haveSteepLine) * FLAG(info, BIT_ARC45) * (1.0 - FLAG(info, BIT_LONG4));
-#endif
-  }
-  MP vec4 actArc = isSurv * (1.0 - doLineBlend) + act45;
-  MP float nArc = dot(actArc, vec4(1.0));
-  if (nArc > 0.0)
-  {
-    float scArc = scK.x * 1.4142135623730951;
-    MP vec4 rArc = mix(max(vec4(0.05), 1.0 - INV_SQRT2 * tip), vec4(0.5), act45);
-    if (nArc < 1.5)
-    {
-      float d1 = sdCornerArc(dot(px, actArc), dot(py, actArc), dot(rArc, actArc)) * scArc;
-      d = mix(d, vec4(d1), actArc);
-    }
-    else
-    {
-      if (actArc.x > 0.5) d.x = sdCornerArc(px.x, py.x, rArc.x) * scArc;
-      if (actArc.y > 0.5) d.y = sdCornerArc(px.y, py.y, rArc.y) * scArc;
-      if (actArc.z > 0.5) d.z = sdCornerArc(px.z, py.z, rArc.z) * scArc;
-      if (actArc.w > 0.5) d.w = sdCornerArc(px.w, py.w, rArc.w) * scArc;
-    }
-    t = isCut * clamp(d + 0.5, 0.0, 1.0);
-  }
-  MP float n21 = dot(act21, vec4(1.0));
-  if (n21 > 0.0)
-  {
-    if (n21 < 1.5)
-    {
-      bool isSh = dot(haveShallowLine, act21) > 0.5;
-      float cpx = dot(isSh ? px : py, act21);
-      float cpy = dot(isSh ? py : px, act21);
-      bool isH = dot(vec4(1.0, 0.0, 1.0, 0.0), act21) > 0.5;
-      vec2 sc = (isH == isSh) ? scale : scale.yx;
-      float d1 = sdParab21(cpx, cpy, sc, scArea);
-      d = mix(d, vec4(d1), act21);
-    }
-    else
-    {
-      vec2 sc_x = scale, sc_y = scale.yx;
-      if (act21.x > 0.5) d.x = haveShallowLine.x > 0.5 ? sdParab21(px.x, py.x, sc_x, scArea) : sdParab21(py.x, px.x, sc_y, scArea);
-      if (act21.y > 0.5) d.y = haveShallowLine.y > 0.5 ? sdParab21(px.y, py.y, sc_y, scArea) : sdParab21(py.y, px.y, sc_x, scArea);
-      if (act21.z > 0.5) d.z = haveShallowLine.z > 0.5 ? sdParab21(px.z, py.z, sc_x, scArea) : sdParab21(py.z, px.z, sc_y, scArea);
-      if (act21.w > 0.5) d.w = haveShallowLine.w > 0.5 ? sdParab21(px.w, py.w, sc_y, scArea) : sdParab21(py.w, px.w, sc_x, scArea);
-    }
-    t = isCut * clamp(d + 0.5, 0.0, 1.0);
-  }
-//#crisp}
   MP vec4 ratios = t * t * (3.0 - 2.0 * t);
 
   // ============================================================================================
@@ -440,47 +403,69 @@ void main()
 #else
   MP vec4 secondPix = FLAG(info, BIT_SEC);
 #endif
-  MP vec4 om = 1.0 - ratios;
-  MP float keepE = (om.x * om.y) * (om.z * om.w);
   MP float maxR = max(max(ratios.x, ratios.y), max(ratios.z, ratios.w));
-  MP vec4 w = ratios;
-  MP float sumW = sumR;
-  if (sumR > maxR + 1e-4)
-  {
-    // Depth-sensitive weighting when 2+ corners overlap at the same output subpixel:
-    // prefer the deeper half-plane (larger signed distance d) to prevent AA fringe bleed.
-    vec4 dAct = mix(vec4(-1e4), d, isCut);
-    float dMax = max(max(dAct.x, dAct.y), max(dAct.z, dAct.w));
-    MP vec4 dw = clamp(1.0 - (dMax - d), 0.0, 1.0);
-    w = ratios * (dw * dw);
-    sumW = dot(w, vec4(1.0));
-  }
-  MP float wF = w.z * (1.0 - secondPix.z) + w.y * secondPix.y;
-  MP float wH = w.z * secondPix.z         + w.w * (1.0 - secondPix.w);
-  MP float wB = w.y * (1.0 - secondPix.y) + w.x * secondPix.x;
-  MP float wD = w.x * (1.0 - secondPix.x) + w.w * secondPix.w;
-  MP vec4 posW = vec4(greaterThan(vec4(wF, wH, wB, wD), vec4(0.0)));
   MP vec3 res;
-  if (dot(posW, vec4(1.0)) < 1.5)
+  if (sumR <= maxR)
   {
+    // Real 1-active-corner fast path (~95%+ of blended subpixels):
+    // skips om, keepE, dAct/dMax/dw, wF..wD, posW, and division by sumW.
+    MP vec4 m = vec4(greaterThanEqual(ratios, vec4(maxR)));
+    bool s1 = dot(m, secondPix) > 0.5;
 #if __VERSION__ >= 300
-    ivec2 off = ivec2(int(wF > 0.0) - int(wD > 0.0), int(wH > 0.0) - int(wB > 0.0));
-    res = P(off.x, off.y);
+    ivec2 off = s1 ? ivec2(int(m.y) - int(m.w), int(m.z) - int(m.x))
+                   : ivec2(int(m.z) - int(m.x), int(m.w) - int(m.y));
 #else
-    vec2 off = vec2(posW.x - posW.w, posW.y - posW.z);
-    res = P(off.x, off.y);
+    vec2 off = s1 ? vec2(m.y - m.w, m.z - m.x) : vec2(m.z - m.x, m.w - m.y);
 #endif
+    res = P(off.x, off.y);
+    if (maxR < 1.0 - 1e-4) res = mix(P_CENTER, res, maxR);
   }
   else
   {
-    MP vec3 accCol = vec3(0.0);
-    if (wF > 0.0) accCol += wF * P( 1., 0.);
-    if (wH > 0.0) accCol += wH * P( 0., 1.);
-    if (wB > 0.0) accCol += wB * P( 0.,-1.);
-    if (wD > 0.0) accCol += wD * P(-1., 0.);
-    res = accCol / sumW;
+    MP vec4 om = 1.0 - ratios;
+    MP float keepE = (om.x * om.y) * (om.z * om.w);
+    MP vec4 w = ratios;
+    MP float sumW = sumR;
+    if (sumR > maxR + 1e-4)
+    {
+      // Depth-sensitive weighting when 2+ corners overlap at the same output subpixel:
+      // prefer the deeper half-plane (larger signed distance d) to prevent AA fringe bleed.
+#if __VERSION__ >= 300
+      vec4 dAct = mix(vec4(-1e4), d, greaterThan(isCut, vec4(0.5)));
+#else
+      vec4 dAct = vec4(isCut.x > 0.5 ? d.x : -1e4, isCut.y > 0.5 ? d.y : -1e4, isCut.z > 0.5 ? d.z : -1e4, isCut.w > 0.5 ? d.w : -1e4);
+#endif
+      float dMax = max(max(dAct.x, dAct.y), max(dAct.z, dAct.w));
+      MP vec4 dw = clamp(1.0 - (dMax - d), 0.0, 1.0);
+      w = ratios * (dw * dw);
+      sumW = dot(w, vec4(1.0));
+    }
+    MP float wF = w.z * (1.0 - secondPix.z) + w.y * secondPix.y;
+    MP float wH = w.z * secondPix.z         + w.w * (1.0 - secondPix.w);
+    MP float wB = w.y * (1.0 - secondPix.y) + w.x * secondPix.x;
+    MP float wD = w.x * (1.0 - secondPix.x) + w.w * secondPix.w;
+    MP vec4 posW = vec4(greaterThan(vec4(wF, wH, wB, wD), vec4(0.0)));
+    if (dot(posW, vec4(1.0)) < 1.5)
+    {
+#if __VERSION__ >= 300
+      ivec2 off = ivec2(int(wF > 0.0) - int(wD > 0.0), int(wH > 0.0) - int(wB > 0.0));
+      res = P(off.x, off.y);
+#else
+      vec2 off = vec2(posW.x - posW.w, posW.y - posW.z);
+      res = P(off.x, off.y);
+#endif
+    }
+    else
+    {
+      MP vec3 accCol = vec3(0.0);
+      if (wF > 0.0) accCol += wF * P( 1., 0.);
+      if (wH > 0.0) accCol += wH * P( 0., 1.);
+      if (wB > 0.0) accCol += wB * P( 0.,-1.);
+      if (wD > 0.0) accCol += wD * P(-1., 0.);
+      res = accCol / sumW;
+    }
+    if (keepE > 1e-4) res = mix(P_CENTER, res, 1.0 - keepE);
   }
-  if (keepE > 1e-4) res = mix(P_CENTER, res, 1.0 - keepE);
   FRAG_OUT = vec4(res, 1.0);
 //#crisp}
 //#plain #if __VERSION__ >= 300
