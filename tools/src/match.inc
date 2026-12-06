@@ -722,6 +722,22 @@ void main()
       res = pruneIso45(res, pairSq, maxCornerSq);
       vec4 samePair5 = vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))));
       res = tagArc45Chord(res, samePair5, txy);
+      // Unpartnered converging opposite 2:1 pinch into an uncut corner (STEEP at k+1 & SHALLOW at k-1):
+      // without any cardinal-edge line partner, the two 2:1 slopes collapse into a sharp 37-deg needle;
+      // downgrade both to straight 45 deg for a balanced diagonal silhouette.
+      if (max(max(res.x, res.y), max(res.z, res.w)) >= BIT_STEEP)
+      {
+        vec4 p21 = rIsPure21(res);
+        vec4 pinchTip = (p21 * FLAG(res, BIT_STEEP)).yzwx * (p21 * FLAG(res, BIT_SHALLOW)).wxyz * (1.0 - cut4(res));
+        if (dot(pinchTip, vec4(1.0)) > 0.5)
+        {
+          ensureCardInfo();
+          vec4 noCL = (1.0 - rDrawsLine(cardOppH(gIB, gID, gIF, gIH)))
+                    * (1.0 - rDrawsLine(cardOppV(gIB, gID, gIF, gIH)));
+          pinchTip *= noCL.yzwx * noCL.wxyz;
+          res -= BIT_STEEP * pinchTip.wxyz + BIT_SHALLOW * pinchTip.yzwx;
+        }
+      }
       res = tagArc21(res, samePair5, txy);
     }
   }

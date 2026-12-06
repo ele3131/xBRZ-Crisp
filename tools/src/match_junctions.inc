@@ -217,6 +217,16 @@ vec4 pruneSolitaryNorm(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSideSq)
     if (uni) validUni += m;
     if (!(uni || (pSq < SQ255(XBRZ_SAME_M) && wxLine)))
     {
+      // Mutual 1<->1 two-color diagonal bridge (Ch~Cv, E~X, wx==NORM) backed by active collinear lines
+      // on both sides of the 2x2: promote to a 45-deg line so diagonals stay unbroken across junctions.
+      if (pSq < SQ255(XBRZ_SAME_M) && BLEND(wx) > 0.5 && BLEND(wx) < 1.5 && !wxLine
+          && withinY255(E, X, XBRZ_SAME_M)
+          && dot(rDrawsLine(cardOppH(gIB, gID, gIF, gIH)) + rDrawsLine(cardOppV(gIB, gID, gIF, gIH)), m) > 0.5
+          && dot(rDrawsLine(cardSameH(gIB, gID, gIF, gIH)) + rDrawsLine(cardSameV(gIB, gID, gIF, gIH)), m) > 0.5)
+      {
+        res += BIT_LINE * m;
+        continue;
+      }
       drop1 += m;
       if (BLEND(wx) < 0.5 && pSq < SQ255(50.0) && dot(minCornerSq, m) >= SQ255(40.0) && (sXCh || sXCv))
         candTip += m;

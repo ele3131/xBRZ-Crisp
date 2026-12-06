@@ -1219,6 +1219,16 @@ vec4 pruneSolitaryNorm(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSideSq)
     if (uni) validUni += m;
     if (!(uni || (pSq < SQ255(XBRZ_SAME_M) && wxLine)))
     {
+      // Mutual 1<->1 two-color diagonal bridge (Ch~Cv, E~X, wx==NORM) backed by active collinear lines
+      // on both sides of the 2x2: promote to a 45-deg line so diagonals stay unbroken across junctions.
+      if (pSq < SQ255(XBRZ_SAME_M) && BLEND(wx) > 0.5 && BLEND(wx) < 1.5 && !wxLine
+          && withinY255(E, X, XBRZ_SAME_M)
+          && dot(rDrawsLine(cardOppH(gIB, gID, gIF, gIH)) + rDrawsLine(cardOppV(gIB, gID, gIF, gIH)), m) > 0.5
+          && dot(rDrawsLine(cardSameH(gIB, gID, gIF, gIH)) + rDrawsLine(cardSameV(gIB, gID, gIF, gIH)), m) > 0.5)
+      {
+        res += BIT_LINE * m;
+        continue;
+      }
       drop1 += m;
       if (BLEND(wx) < 0.5 && pSq < SQ255(50.0) && dot(minCornerSq, m) >= SQ255(40.0) && (sXCh || sXCv))
         candTip += m;
@@ -2310,6 +2320,22 @@ void main()
       res = pruneIso45(res, pairSq, maxCornerSq);
       vec4 samePair5 = vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))));
       res = tagArc45Chord(res, samePair5, txy);
+      // Unpartnered converging opposite 2:1 pinch into an uncut corner (STEEP at k+1 & SHALLOW at k-1):
+      // without any cardinal-edge line partner, the two 2:1 slopes collapse into a sharp 37-deg needle;
+      // downgrade both to straight 45 deg for a balanced diagonal silhouette.
+      if (max(max(res.x, res.y), max(res.z, res.w)) >= BIT_STEEP)
+      {
+        vec4 p21 = rIsPure21(res);
+        vec4 pinchTip = (p21 * FLAG(res, BIT_STEEP)).yzwx * (p21 * FLAG(res, BIT_SHALLOW)).wxyz * (1.0 - cut4(res));
+        if (dot(pinchTip, vec4(1.0)) > 0.5)
+        {
+          ensureCardInfo();
+          vec4 noCL = (1.0 - rDrawsLine(cardOppH(gIB, gID, gIF, gIH)))
+                    * (1.0 - rDrawsLine(cardOppV(gIB, gID, gIF, gIH)));
+          pinchTip *= noCL.yzwx * noCL.wxyz;
+          res -= BIT_STEEP * pinchTip.wxyz + BIT_SHALLOW * pinchTip.yzwx;
+        }
+      }
       res = tagArc21(res, samePair5, txy);
     }
   }

@@ -416,9 +416,14 @@ precision highp int;
 //     Likewise, a 2:1 slope (outside a color-matched 2:1 partner pair E <-> tOff) whose long-edge neighbor cuts
 //     its opposite corner with a 45-degree line in a distinct third color (>= XBRZ_JUNC4 from E and both corner
 //     neighbors) falls back to 45 degrees so the 2:1 wedge does not spike through the diagonal across that edge
-//     (Isaac's bangs in Golden Sun's village, title logo bevels); and a non-2:1 cut painting a lighter non-stripe
-//     neighbor Pc (Pc.opp uncut) whose touching corner is already cut along its long edge by a turning dark 2:1
-//     outline Qc (Qc.opp cut) stays square so the bright phantom wedge does not interrupt the dark outline.
+//     (Isaac's bangs in Golden Sun's village, title logo bevels); an unpartnered pair of converging opposite 2:1
+//     cuts meeting an uncut corner (STEEP at k+1 & SHALLOW at k-1 with no cardinal-edge line partners) falls back
+//     to straight 45 degrees so it does not collapse into a sharp 37-degree needle (Goku's shoulder); a mutual
+//     1<->1 two-color diagonal bridge (Ch~Cv, E~X, wx==NORM) backed by active collinear lines on both sides of the
+//     2x2 promotes to a 45-degree line instead of being dropped by solitary-NORM pruning; and a non-2:1 cut
+//     painting a lighter non-stripe neighbor Pc (Pc.opp uncut) whose touching corner is already cut along its long
+//     edge by a turning dark 2:1 outline Qc (Qc.opp cut) stays square so the bright phantom wedge does not
+//     interrupt the dark outline.
 // 49. A 1-pixel diagonal bar ends even: where E ends a stroke 1 pixel wide that goes on only diagonally (its
 //     color goes on at one diagonal, and E and the next pixel are XBRZ_BAR49 or more from all their other
 //     neighbors), lighter or darker than both pixels beside it and drawn joined, E's two side corners are cut at
