@@ -25,8 +25,7 @@ vec4 applyRule28Match(vec4 res, vec4 pairSq)
   vec4 sh18 = FLAG(res, BIT_SHALLOW), st18 = FLAG(res, BIT_STEEP), sec18 = FLAG(res, BIT_SEC);
   vec4 dN18Sq = mix(vec4(sDSq, sBSq, sFSq, sHSq), vec4(sBSq, sFSq, sHSq, sDSq), sh18);
   vec4 dO18Sq = mix(vec4(sBSq, sFSq, sHSq, sDSq), vec4(sDSq, sBSq, sFSq, sHSq), sh18);
-  vec4 u18 = cut4(res) * FLAG(res, BIT_LINE) * abs(sh18 - st18)
-           * (1.0 - FLAG(res, BIT_LONG3)) * (1.0 - FLAG(res, BIT_LONG4))
+  vec4 u18 = rIsPure21(res)
            * mix(sh18, st18, sec18)
            * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_MATCH_EDGE))))
            * vec4(lessThan(dN18Sq, vec4(SQ255(60.0))))

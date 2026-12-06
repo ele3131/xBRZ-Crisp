@@ -271,9 +271,7 @@ float adjPairMinSq(vec2 a, vec4 pairSq)
 // 45. the dark side of a mid-tone stroke's end
 vec4 applyRule45(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
 {
-  vec4 cw45 = cut4(res) * vec4(notEqual(BLEND(res), vec4(2.0))) * FLAG(res, BIT_LINE)
-            * abs(FLAG(res, BIT_SHALLOW) - FLAG(res, BIT_STEEP))
-            * vec4(equal(FLAG(res, BIT_LONG3) + FLAG(res, BIT_LONG4), vec4(0.0)))
+  vec4 cw45 = rIsPure21(res) * vec4(notEqual(BLEND(res), vec4(2.0)))
             * vec4(greaterThanEqual(pairSq, vec4(mincSq)))
             * vec4(lessThan(maxCornerSq, vec4(SQ255(XBRZ_MATCH_EDGE))))
             * vec4(greaterThanEqual(minCornerSq, vec4(mincSq)));
@@ -302,10 +300,9 @@ vec4 applyRule45(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
 // 26d, 48a & 48b: unified 2:1-vs-45-deg collision downgrade (shares slope21Offsets loop, cardInfo, diagColor)
 vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSideSq, float maxSideSq, bool loneE)
 {
-  vec4 shM = FLAG(res, BIT_SHALLOW), stM = FLAG(res, BIT_STEEP);
-  vec4 cw48 = cut4(res) * FLAG(res, BIT_LINE) * abs(shM - stM)
-            * vec4(equal(FLAG(res, BIT_LONG3) + FLAG(res, BIT_LONG4), vec4(0.0)));
+  vec4 cw48 = rIsPure21(res);
   if (dot(cw48, vec4(1.0)) <= 0.5) return res;
+  vec4 shM = FLAG(res, BIT_SHALLOW);
   vec4 secM = FLAG(res, BIT_SEC);
   vec4 ln21D = cw48 * cut4(res.zwxy) * rIsLine45(res.zwxy);
   bool can48a = maxSideSq >= SQ255(XBRZ_SAME_M) && minSideSq < SQ255(XBRZ_SHADE48);
@@ -374,8 +371,14 @@ vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSide
           ok = true;
         if (!ok && dot(ln21D, m) > 0.5 && dEXSq >= SQ255(XBRZ_SAME_M) && dOXSq >= mincSq)
         {
-          vec4 rO = cardInfo(othOff), rD = diagInfo(nbrOff + othOff);
-          if (dot(cut4(rO) * rIsLine45(rO) + cut4(rD) * rIsLine45(rD), oppM) > 0.5)
+          float wO = dot(cardInfo(othOff), oppM);
+          bool hit45 = BLEND(wO) > 0.5 && FLAG(wO, BIT_LINE) > 0.5 && wO < 15.5;
+          if (!hit45)
+          {
+            float wD = dot(diagInfo(nbrOff + othOff), oppM);
+            hit45 = BLEND(wD) > 0.5 && FLAG(wD, BIT_LINE) > 0.5 && wD < 15.5;
+          }
+          if (hit45)
           {
             float xw = dot(diagInfo(extOff), oppM);
             if (FLAG(xw, BIT_SHALLOW) + FLAG(xw, BIT_STEEP) < 0.5)

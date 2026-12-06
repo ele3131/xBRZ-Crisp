@@ -23,22 +23,19 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
 {
   vec4 cRes = cut4(res);
   vec4 is45_38 = rIsLine45(res);
-  vec4 is21_38 = FLAG(res, BIT_LINE) * abs(FLAG(res, BIT_SHALLOW) - FLAG(res, BIT_STEEP))
-               * vec4(equal(FLAG(res, BIT_LONG3) + FLAG(res, BIT_LONG4), vec4(0.0)));
   vec4 jm = cRes * vec4(lessThan(FLAG(res, BIT_SHALLOW) + FLAG(res, BIT_STEEP), vec4(0.5)))
           * vec4(greaterThan(minCornerSq, vec4(SQ255(XBRZ_JUNC4))))
           * vec4(greaterThan(pairSq, vec4(SQ255(XBRZ_JUNC4))));
   vec4 jmEye = cRes * is45_38
              * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_JUNC4))))
              * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(60.0))));
-  vec4 jmL90 = jmEye * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(64.0))));
   vec4 jm45 = cRes * is45_38 * vec4(greaterThanEqual(pairSq, vec4(SQ255(40.0))));
-  vec4 jm21 = cRes * is21_38 * vec4(greaterThan(pairSq, vec4(SQ255(XBRZ_JUNC4))));
+  vec4 jm21 = rIsPure21(res) * vec4(greaterThan(pairSq, vec4(SQ255(XBRZ_JUNC4))));
   vec4 jmWall = float(nE.x <= 0.30 && dot(nE.yz, nE.yz) < SQ255(50.0)) * cRes * FLAG(res, BIT_LINE)
               * vec4(greaterThan(pairSq, vec4(SQ255(100.0))));
   if (dot(max(max(jm, jmWall), max(max(jmEye, jm45), jm21)), vec4(1.0)) < 0.5) return res;
   ensureCardInfo();
-  jmEye *= gNoCardVtx; jmL90 *= gNoCardVtx; jm45 *= gNoCardVtx; jm21 *= gNoCardVtx;
+  jmEye *= gNoCardVtx; jm45 *= gNoCardVtx; jm21 *= gNoCardVtx;
   if (dot(max(max(jm, jmWall), max(max(jmEye, jm45), jm21)), vec4(1.0)) < 0.5) return res;
   ensureDiagInfo();
   ensureDiagColor();
@@ -50,11 +47,10 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
     vec4 m = vtxCorner(c);
     bool doJm = dot(jm, m) >= 0.5;
     bool doEye = dot(jmEye, m) >= 0.5;
-    bool doL90 = dot(jmL90, m) >= 0.5;
     bool do45 = dot(jm45, m) >= 0.5;
     bool do21 = dot(jm21, m) >= 0.5;
     bool doWall = dot(jmWall, m) >= 0.5;
-    if (!doJm && !doEye && !doL90 && !do45 && !do21 && !doWall) continue;
+    if (!doJm && !doEye && !do45 && !do21 && !doWall) continue;
     vec3 Ch = c.x > 0.0 ? nF : nD, Cv = c.y > 0.0 ? nH : nB;
     vec3 X = diagColor(c);
     float dEXSq = distSqY(E, X), dChXSq = distSqY(Ch, X), dCvXSq = distSqY(Cv, X);
@@ -117,7 +113,7 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
                    && !(BLEND(wd2) > 0.5 && FLAG(wd2, BIT_LINE) > 0.5);
     bool noWxLine = !(BLEND(wx) > 0.5 && FLAG(wx, BIT_LINE) > 0.5);
     // 90-deg straight-wall strong L-corner bitten by a 45-deg cut across two mismatched outer walls
-    if (doL90 && dXMinSq >= SQ255(XBRZ_JUNC4) && BLEND(wd1) < 0.5 && BLEND(wd2) < 0.5
+    if (doEye && dot(minCornerSq, m) >= SQ255(64.0) && dXMinSq >= SQ255(XBRZ_JUNC4) && BLEND(wd1) < 0.5 && BLEND(wd2) < 0.5
         && sideSq(vec2(-c.x, 0.0)) < SQ255(XBRZ_SAME_M) && sideSq(vec2(0.0, -c.y)) < SQ255(XBRZ_SAME_M)
         && withinY255(Ch, diagColor(vec2(c.x, -c.y)), XBRZ_SAME_M)
         && withinY255(Cv, diagColor(vec2(-c.x, c.y)), XBRZ_SAME_M))
@@ -425,8 +421,14 @@ vec4 dots40(vec4 res, float minSideSq, vec4 pairSq)
     vec3 K = horiz ? (c.x > 0.0 ? nF : nD) : (c.y > 0.0 ? nH : nB);
     vec2 o = horiz ? vec2(0.0, c.y) : vec2(c.x, 0.0);
     vec3 Oc = horiz ? (c.y > 0.0 ? nH : nB) : (c.x > 0.0 ? nF : nD);
+    bool hitDotO = false;
     if (sideSq(o) >= SQ255(XBRZ_DOT40) && Oc.x < K.x && dot(pairSq, m) >= SQ255(XBRZ_DOT40)
-        && (nE.x > K.x || sideSq(kDir) < SQ255(XBRZ_DOTK40)) && dot40(o, Oc, K))
+        && (nE.x > K.x || sideSq(kDir) < SQ255(XBRZ_DOTK40)))
+    {
+      ensureDiagColor();
+      hitDotO = dot40(o, Oc, K);
+    }
+    if (hitDotO)
       res = mix(res, vec4(0.0), m);
     else if (loneDot && nE.x < K.x
              && (nB.x > K.x || withinY255(nB, K, XBRZ_DOTK40))
@@ -453,6 +455,7 @@ vec4 applyRule42b(vec4 res, vec4 pairSq, vec4 minCornerSq)
             * vec4(lessThan(cMinL, vec4(nE.x - 0.05)))
             * vec4(lessThan(vec4(nE.x), cMaxL - 0.05));
   if (dot(m42b, vec4(1.0)) <= 0.5) return res;
+  ensureDiagColor();
   for (int i = 0; i < 4; i++)
   {
     vec2 c = cornerOff(i);

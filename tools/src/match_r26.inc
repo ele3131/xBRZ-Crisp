@@ -13,7 +13,8 @@ vec4 applyRule26Lost(vec4 res, vec4 w0, vec4 aW0, vec4 pairSq, vec4 minCornerSq,
   {
     ensureDiagInfo();
     vec4 iA = gIA, iC = gIC, iI = gII, iG = gIG;
-    vec4 gap = vec4(cut4(iC).x * cut4(iG).x, cut4(iI).y * cut4(iA).y, cut4(iC).z * cut4(iG).z, cut4(iI).w * cut4(iA).w);
+    vec4 cA = cut4(iA), cC = cut4(iC), cI = cut4(iI), cG = cut4(iG);
+    vec4 gap = vec4(cC.x * cG.x, cI.y * cA.y, cC.z * cG.z, cI.w * cA.w);
     vec4 wrapE = vec4(lessThan(pairSq, vec4(SQ255(XBRZ_MATCH_WRAP))));
     vec4 needGap = lostStrong * gap * wrapE;
     vec4 wrapN = vec4(0.0);
@@ -22,8 +23,8 @@ vec4 applyRule26Lost(vec4 res, vec4 w0, vec4 aW0, vec4 pairSq, vec4 minCornerSq,
     if (needGap.z > 0.5) wrapN.z = float(withinY255(toYCbCr(P( 2.0, -1.0)), nF, XBRZ_MATCH_LINE) && withinY255(nH, toYCbCr(P(-1.0,  2.0)), XBRZ_MATCH_LINE));
     if (needGap.w > 0.5) wrapN.w = float(withinY255(nD, toYCbCr(P(-2.0, -1.0)), XBRZ_MATCH_LINE) && withinY255(toYCbCr(P( 1.0,  2.0)), nH, XBRZ_MATCH_LINE));
 
-    vec4 part = vec4(cut4(iA).z, cut4(iC).w, cut4(iI).x, cut4(iG).y);
-    vec4 l45 = vec4(rIsLine45(iA).z, rIsLine45(iC).w, rIsLine45(iI).x, rIsLine45(iG).y);
+    vec4 part = diagOpp(cA, cC, cG, cI);
+    vec4 l45 = rIsLine45(diagOpp(iA, iC, iG, iI));
     vec4 pairCloser = vec4(lessThan(pairSq, maxCornerSq));
     vec4 junc26 = vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_MATCH_EDGE))))
                 * vec4(greaterThanEqual(pairSq, 0.5 * maxCornerSq));
@@ -100,11 +101,12 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
     vec4 candB2ok = vec4(0.0);
     if (dot(candB2, vec4(1.0)) > 0.5)
     {
+      ensureDiagColor();
       vec4 oEdgeOk = vec4(0.0);
-      if (candB2.x > 0.5) { vec3 Oc = diagColor(vec2(-1.0, -1.0)); oEdgeOk.x = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nD)) >= mincSq); }
-      if (candB2.y > 0.5) { vec3 Oc = diagColor(vec2( 1.0, -1.0)); oEdgeOk.y = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nF)) >= mincSq); }
-      if (candB2.z > 0.5) { vec3 Oc = diagColor(vec2( 1.0,  1.0)); oEdgeOk.z = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nF), distSqY(Oc, nH)) >= mincSq); }
-      if (candB2.w > 0.5) { vec3 Oc = diagColor(vec2(-1.0,  1.0)); oEdgeOk.w = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nH), distSqY(Oc, nD)) >= mincSq); }
+      if (candB2.x > 0.5) { vec3 Oc = gCA; oEdgeOk.x = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nD)) >= mincSq); }
+      if (candB2.y > 0.5) { vec3 Oc = gCC; oEdgeOk.y = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nF)) >= mincSq); }
+      if (candB2.z > 0.5) { vec3 Oc = gCI; oEdgeOk.z = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nF), distSqY(Oc, nH)) >= mincSq); }
+      if (candB2.w > 0.5) { vec3 Oc = gCG; oEdgeOk.w = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nH), distSqY(Oc, nD)) >= mincSq); }
       candB2ok = candB2 * oEdgeOk;
     }
     if (dot(candB + candB2ok, vec4(1.0)) > 0.5)
@@ -141,10 +143,10 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
     if (dot(ph26, vec4(1.0)) > 0.5)
     {
       ensureDiagInfo();
-      vec4 iA = gIA, iC = gIC, iI = gII, iG = gIG;
-      vec4 oR = vec4(cut4(iA).z, cut4(iC).w, cut4(iI).x, cut4(iG).y);
-      vec4 runLive = vec4(max(cut4(iC).x, cut4(iG).x), max(cut4(iA).y, cut4(iI).y),
-                          max(cut4(iC).z, cut4(iG).z), max(cut4(iA).w, cut4(iI).w));
+      vec4 cA = cut4(gIA), cC = cut4(gIC), cI = cut4(gII), cG = cut4(gIG);
+      vec4 oR = diagOpp(cA, cC, cG, cI);
+      vec4 runLive = vec4(max(cC.x, cG.x), max(cA.y, cI.y),
+                          max(cC.z, cG.z), max(cA.w, cI.w));
       ph26 *= (1.0 - oR) * (1.0 - runLive);
       if (dot(ph26, vec4(1.0)) > 0.5)
       {

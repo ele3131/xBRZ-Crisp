@@ -454,8 +454,7 @@ void main()
       }
     }
     res = promote21Cont(res, pairSq);
-    if (loneE || dot(cut4(res) * FLAG(res, BIT_LINE) * abs(FLAG(res, BIT_SHALLOW) - FLAG(res, BIT_STEEP))
-        * vec4(equal(FLAG(res, BIT_LONG3) + FLAG(res, BIT_LONG4), vec4(0.0)))
+    if (loneE || dot(rIsPure21(res)
         * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))))
         * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(XBRZ_SAME_M)))), vec4(1.0)) > 0.0)
       res = diagStroke41(res, loneE, pairSq);
@@ -510,11 +509,11 @@ void main()
     // 2:1 color-tunneling fix: if a 2:1 cut paints its long-edge neighbor (wY for SHALLOW, wX for STEEP)
     // while that neighbor's facing 2:1 cut overwrites the entire shared edge with a distinct third color
     // (diag) closer to our other corner leg, flip BIT_SEC so we join the stripe cleanly.
-    vec4 c21t = cut4(res) * FLAG(res, BIT_LINE) * (1.0 - FLAG(res, BIT_LONG3)) * (1.0 - FLAG(res, BIT_LONG4))
-              * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_SAME_M))));
+    vec4 c21t = rIsPure21(res) * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_SAME_M))));
     vec4 rSecT = FLAG(res, BIT_SEC);
-    vec4 tunSh = c21t * FLAG(res, BIT_SHALLOW) * (1.0 - FLAG(res, BIT_STEEP)) * rSecT;
-    vec4 tunSt = c21t * FLAG(res, BIT_STEEP)   * (1.0 - FLAG(res, BIT_SHALLOW)) * (1.0 - rSecT);
+    vec4 shT = FLAG(res, BIT_SHALLOW);
+    vec4 tunSh = c21t * shT * rSecT;
+    vec4 tunSt = c21t * (1.0 - shT) * (1.0 - rSecT);
     if (dot(tunSh + tunSt, vec4(1.0)) > 0.5)
     {
       ensureCardInfo();

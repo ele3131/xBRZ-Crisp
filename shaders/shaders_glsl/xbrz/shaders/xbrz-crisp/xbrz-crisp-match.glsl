@@ -187,11 +187,18 @@ vec4 p0IsTone(vec4 w)    { return FLAG(w, BIT_TONE); }
 vec4 p0IsLine45(vec4 w)  { return FLAG(w, BIT_LINE) * (1.0 - FLAG(w, BIT_SHALLOW)) * (1.0 - FLAG(w, BIT_STEEP)); }
 
 // ---- Schema post-resolve (INFO / res): bit 5 = BIT_LONG3 / BIT_ARC45, bit 7 = BIT_LONG4, 5+7 = BIT_ARC21 ----
-vec4 rCut(vec4 w)         { return cut4(w); }
 vec4 rDrawsLine(vec4 w)   { return cut4(w) * FLAG(w, BIT_LINE); }
 vec4 rIsLine45(vec4 w)    { return FLAG(w, BIT_LINE) * vec4(lessThan(w, vec4(15.5))); }
-vec4 rIsLongSlope(vec4 w) { return max(FLAG(w, BIT_LONG3), FLAG(w, BIT_LONG4)); }
-vec4 rIsPure21(vec4 w)    { return cut4(w) * FLAG(w, BIT_LINE) * abs(FLAG(w, BIT_SHALLOW) - FLAG(w, BIT_STEEP)) * (1.0 - FLAG(w, BIT_LONG3)) * (1.0 - FLAG(w, BIT_LONG4)); }
+vec4 rIsPure21(vec4 w)
+{
+#if __VERSION__ >= 300
+  uvec4 u = uvec4(w + 0.5);
+  uvec4 m = u & uvec4(244u);
+  return vec4(notEqual(u & uvec4(3u), uvec4(0u))) * (vec4(equal(m, uvec4(20u))) + vec4(equal(m, uvec4(68u))));
+#else
+  return cut4(w) * FLAG(w, BIT_LINE) * abs(FLAG(w, BIT_SHALLOW) - FLAG(w, BIT_STEEP)) * (1.0 - FLAG(w, BIT_LONG3)) * (1.0 - FLAG(w, BIT_LONG4));
+#endif
+}
 
 float wordPlain(bool sec)  { return sec ? (1.0 + BIT_SEC) : 1.0; }
 float wordLine45(bool sec) { return sec ? (1.0 + BIT_LINE + BIT_SEC) : (1.0 + BIT_LINE); }
@@ -753,9 +760,7 @@ float adjPairMinSq(vec2 a, vec4 pairSq)
 // 45. the dark side of a mid-tone stroke's end
 vec4 applyRule45(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
 {
-  vec4 cw45 = cut4(res) * vec4(notEqual(BLEND(res), vec4(2.0))) * FLAG(res, BIT_LINE)
-            * abs(FLAG(res, BIT_SHALLOW) - FLAG(res, BIT_STEEP))
-            * vec4(equal(FLAG(res, BIT_LONG3) + FLAG(res, BIT_LONG4), vec4(0.0)))
+  vec4 cw45 = rIsPure21(res) * vec4(notEqual(BLEND(res), vec4(2.0)))
             * vec4(greaterThanEqual(pairSq, vec4(mincSq)))
             * vec4(lessThan(maxCornerSq, vec4(SQ255(XBRZ_MATCH_EDGE))))
             * vec4(greaterThanEqual(minCornerSq, vec4(mincSq)));
@@ -784,10 +789,9 @@ vec4 applyRule45(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
 // 26d, 48a & 48b: unified 2:1-vs-45-deg collision downgrade (shares slope21Offsets loop, cardInfo, diagColor)
 vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSideSq, float maxSideSq, bool loneE)
 {
-  vec4 shM = FLAG(res, BIT_SHALLOW), stM = FLAG(res, BIT_STEEP);
-  vec4 cw48 = cut4(res) * FLAG(res, BIT_LINE) * abs(shM - stM)
-            * vec4(equal(FLAG(res, BIT_LONG3) + FLAG(res, BIT_LONG4), vec4(0.0)));
+  vec4 cw48 = rIsPure21(res);
   if (dot(cw48, vec4(1.0)) <= 0.5) return res;
+  vec4 shM = FLAG(res, BIT_SHALLOW);
   vec4 secM = FLAG(res, BIT_SEC);
   vec4 ln21D = cw48 * cut4(res.zwxy) * rIsLine45(res.zwxy);
   bool can48a = maxSideSq >= SQ255(XBRZ_SAME_M) && minSideSq < SQ255(XBRZ_SHADE48);
@@ -856,8 +860,14 @@ vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSide
           ok = true;
         if (!ok && dot(ln21D, m) > 0.5 && dEXSq >= SQ255(XBRZ_SAME_M) && dOXSq >= mincSq)
         {
-          vec4 rO = cardInfo(othOff), rD = diagInfo(nbrOff + othOff);
-          if (dot(cut4(rO) * rIsLine45(rO) + cut4(rD) * rIsLine45(rD), oppM) > 0.5)
+          float wO = dot(cardInfo(othOff), oppM);
+          bool hit45 = BLEND(wO) > 0.5 && FLAG(wO, BIT_LINE) > 0.5 && wO < 15.5;
+          if (!hit45)
+          {
+            float wD = dot(diagInfo(nbrOff + othOff), oppM);
+            hit45 = BLEND(wD) > 0.5 && FLAG(wD, BIT_LINE) > 0.5 && wD < 15.5;
+          }
+          if (hit45)
           {
             float xw = dot(diagInfo(extOff), oppM);
             if (FLAG(xw, BIT_SHALLOW) + FLAG(xw, BIT_STEEP) < 0.5)
@@ -1030,22 +1040,19 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
 {
   vec4 cRes = cut4(res);
   vec4 is45_38 = rIsLine45(res);
-  vec4 is21_38 = FLAG(res, BIT_LINE) * abs(FLAG(res, BIT_SHALLOW) - FLAG(res, BIT_STEEP))
-               * vec4(equal(FLAG(res, BIT_LONG3) + FLAG(res, BIT_LONG4), vec4(0.0)));
   vec4 jm = cRes * vec4(lessThan(FLAG(res, BIT_SHALLOW) + FLAG(res, BIT_STEEP), vec4(0.5)))
           * vec4(greaterThan(minCornerSq, vec4(SQ255(XBRZ_JUNC4))))
           * vec4(greaterThan(pairSq, vec4(SQ255(XBRZ_JUNC4))));
   vec4 jmEye = cRes * is45_38
              * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_JUNC4))))
              * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(60.0))));
-  vec4 jmL90 = jmEye * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(64.0))));
   vec4 jm45 = cRes * is45_38 * vec4(greaterThanEqual(pairSq, vec4(SQ255(40.0))));
-  vec4 jm21 = cRes * is21_38 * vec4(greaterThan(pairSq, vec4(SQ255(XBRZ_JUNC4))));
+  vec4 jm21 = rIsPure21(res) * vec4(greaterThan(pairSq, vec4(SQ255(XBRZ_JUNC4))));
   vec4 jmWall = float(nE.x <= 0.30 && dot(nE.yz, nE.yz) < SQ255(50.0)) * cRes * FLAG(res, BIT_LINE)
               * vec4(greaterThan(pairSq, vec4(SQ255(100.0))));
   if (dot(max(max(jm, jmWall), max(max(jmEye, jm45), jm21)), vec4(1.0)) < 0.5) return res;
   ensureCardInfo();
-  jmEye *= gNoCardVtx; jmL90 *= gNoCardVtx; jm45 *= gNoCardVtx; jm21 *= gNoCardVtx;
+  jmEye *= gNoCardVtx; jm45 *= gNoCardVtx; jm21 *= gNoCardVtx;
   if (dot(max(max(jm, jmWall), max(max(jmEye, jm45), jm21)), vec4(1.0)) < 0.5) return res;
   ensureDiagInfo();
   ensureDiagColor();
@@ -1057,11 +1064,10 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
     vec4 m = vtxCorner(c);
     bool doJm = dot(jm, m) >= 0.5;
     bool doEye = dot(jmEye, m) >= 0.5;
-    bool doL90 = dot(jmL90, m) >= 0.5;
     bool do45 = dot(jm45, m) >= 0.5;
     bool do21 = dot(jm21, m) >= 0.5;
     bool doWall = dot(jmWall, m) >= 0.5;
-    if (!doJm && !doEye && !doL90 && !do45 && !do21 && !doWall) continue;
+    if (!doJm && !doEye && !do45 && !do21 && !doWall) continue;
     vec3 Ch = c.x > 0.0 ? nF : nD, Cv = c.y > 0.0 ? nH : nB;
     vec3 X = diagColor(c);
     float dEXSq = distSqY(E, X), dChXSq = distSqY(Ch, X), dCvXSq = distSqY(Cv, X);
@@ -1124,7 +1130,7 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
                    && !(BLEND(wd2) > 0.5 && FLAG(wd2, BIT_LINE) > 0.5);
     bool noWxLine = !(BLEND(wx) > 0.5 && FLAG(wx, BIT_LINE) > 0.5);
     // 90-deg straight-wall strong L-corner bitten by a 45-deg cut across two mismatched outer walls
-    if (doL90 && dXMinSq >= SQ255(XBRZ_JUNC4) && BLEND(wd1) < 0.5 && BLEND(wd2) < 0.5
+    if (doEye && dot(minCornerSq, m) >= SQ255(64.0) && dXMinSq >= SQ255(XBRZ_JUNC4) && BLEND(wd1) < 0.5 && BLEND(wd2) < 0.5
         && sideSq(vec2(-c.x, 0.0)) < SQ255(XBRZ_SAME_M) && sideSq(vec2(0.0, -c.y)) < SQ255(XBRZ_SAME_M)
         && withinY255(Ch, diagColor(vec2(c.x, -c.y)), XBRZ_SAME_M)
         && withinY255(Cv, diagColor(vec2(-c.x, c.y)), XBRZ_SAME_M))
@@ -1432,8 +1438,14 @@ vec4 dots40(vec4 res, float minSideSq, vec4 pairSq)
     vec3 K = horiz ? (c.x > 0.0 ? nF : nD) : (c.y > 0.0 ? nH : nB);
     vec2 o = horiz ? vec2(0.0, c.y) : vec2(c.x, 0.0);
     vec3 Oc = horiz ? (c.y > 0.0 ? nH : nB) : (c.x > 0.0 ? nF : nD);
+    bool hitDotO = false;
     if (sideSq(o) >= SQ255(XBRZ_DOT40) && Oc.x < K.x && dot(pairSq, m) >= SQ255(XBRZ_DOT40)
-        && (nE.x > K.x || sideSq(kDir) < SQ255(XBRZ_DOTK40)) && dot40(o, Oc, K))
+        && (nE.x > K.x || sideSq(kDir) < SQ255(XBRZ_DOTK40)))
+    {
+      ensureDiagColor();
+      hitDotO = dot40(o, Oc, K);
+    }
+    if (hitDotO)
       res = mix(res, vec4(0.0), m);
     else if (loneDot && nE.x < K.x
              && (nB.x > K.x || withinY255(nB, K, XBRZ_DOTK40))
@@ -1460,6 +1472,7 @@ vec4 applyRule42b(vec4 res, vec4 pairSq, vec4 minCornerSq)
             * vec4(lessThan(cMinL, vec4(nE.x - 0.05)))
             * vec4(lessThan(vec4(nE.x), cMaxL - 0.05));
   if (dot(m42b, vec4(1.0)) <= 0.5) return res;
+  ensureDiagColor();
   for (int i = 0; i < 4; i++)
   {
     vec2 c = cornerOff(i);
@@ -1492,7 +1505,8 @@ vec4 applyRule26Lost(vec4 res, vec4 w0, vec4 aW0, vec4 pairSq, vec4 minCornerSq,
   {
     ensureDiagInfo();
     vec4 iA = gIA, iC = gIC, iI = gII, iG = gIG;
-    vec4 gap = vec4(cut4(iC).x * cut4(iG).x, cut4(iI).y * cut4(iA).y, cut4(iC).z * cut4(iG).z, cut4(iI).w * cut4(iA).w);
+    vec4 cA = cut4(iA), cC = cut4(iC), cI = cut4(iI), cG = cut4(iG);
+    vec4 gap = vec4(cC.x * cG.x, cI.y * cA.y, cC.z * cG.z, cI.w * cA.w);
     vec4 wrapE = vec4(lessThan(pairSq, vec4(SQ255(XBRZ_MATCH_WRAP))));
     vec4 needGap = lostStrong * gap * wrapE;
     vec4 wrapN = vec4(0.0);
@@ -1501,8 +1515,8 @@ vec4 applyRule26Lost(vec4 res, vec4 w0, vec4 aW0, vec4 pairSq, vec4 minCornerSq,
     if (needGap.z > 0.5) wrapN.z = float(withinY255(toYCbCr(P( 2.0, -1.0)), nF, XBRZ_MATCH_LINE) && withinY255(nH, toYCbCr(P(-1.0,  2.0)), XBRZ_MATCH_LINE));
     if (needGap.w > 0.5) wrapN.w = float(withinY255(nD, toYCbCr(P(-2.0, -1.0)), XBRZ_MATCH_LINE) && withinY255(toYCbCr(P( 1.0,  2.0)), nH, XBRZ_MATCH_LINE));
 
-    vec4 part = vec4(cut4(iA).z, cut4(iC).w, cut4(iI).x, cut4(iG).y);
-    vec4 l45 = vec4(rIsLine45(iA).z, rIsLine45(iC).w, rIsLine45(iI).x, rIsLine45(iG).y);
+    vec4 part = diagOpp(cA, cC, cG, cI);
+    vec4 l45 = rIsLine45(diagOpp(iA, iC, iG, iI));
     vec4 pairCloser = vec4(lessThan(pairSq, maxCornerSq));
     vec4 junc26 = vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_MATCH_EDGE))))
                 * vec4(greaterThanEqual(pairSq, 0.5 * maxCornerSq));
@@ -1579,11 +1593,12 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
     vec4 candB2ok = vec4(0.0);
     if (dot(candB2, vec4(1.0)) > 0.5)
     {
+      ensureDiagColor();
       vec4 oEdgeOk = vec4(0.0);
-      if (candB2.x > 0.5) { vec3 Oc = diagColor(vec2(-1.0, -1.0)); oEdgeOk.x = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nD)) >= mincSq); }
-      if (candB2.y > 0.5) { vec3 Oc = diagColor(vec2( 1.0, -1.0)); oEdgeOk.y = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nF)) >= mincSq); }
-      if (candB2.z > 0.5) { vec3 Oc = diagColor(vec2( 1.0,  1.0)); oEdgeOk.z = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nF), distSqY(Oc, nH)) >= mincSq); }
-      if (candB2.w > 0.5) { vec3 Oc = diagColor(vec2(-1.0,  1.0)); oEdgeOk.w = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nH), distSqY(Oc, nD)) >= mincSq); }
+      if (candB2.x > 0.5) { vec3 Oc = gCA; oEdgeOk.x = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nD)) >= mincSq); }
+      if (candB2.y > 0.5) { vec3 Oc = gCC; oEdgeOk.y = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nF)) >= mincSq); }
+      if (candB2.z > 0.5) { vec3 Oc = gCI; oEdgeOk.z = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nF), distSqY(Oc, nH)) >= mincSq); }
+      if (candB2.w > 0.5) { vec3 Oc = gCG; oEdgeOk.w = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nH), distSqY(Oc, nD)) >= mincSq); }
       candB2ok = candB2 * oEdgeOk;
     }
     if (dot(candB + candB2ok, vec4(1.0)) > 0.5)
@@ -1620,10 +1635,10 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
     if (dot(ph26, vec4(1.0)) > 0.5)
     {
       ensureDiagInfo();
-      vec4 iA = gIA, iC = gIC, iI = gII, iG = gIG;
-      vec4 oR = vec4(cut4(iA).z, cut4(iC).w, cut4(iI).x, cut4(iG).y);
-      vec4 runLive = vec4(max(cut4(iC).x, cut4(iG).x), max(cut4(iA).y, cut4(iI).y),
-                          max(cut4(iC).z, cut4(iG).z), max(cut4(iA).w, cut4(iI).w));
+      vec4 cA = cut4(gIA), cC = cut4(gIC), cI = cut4(gII), cG = cut4(gIG);
+      vec4 oR = diagOpp(cA, cC, cG, cI);
+      vec4 runLive = vec4(max(cC.x, cG.x), max(cA.y, cI.y),
+                          max(cC.z, cG.z), max(cA.w, cI.w));
       ph26 *= (1.0 - oR) * (1.0 - runLive);
       if (dot(ph26, vec4(1.0)) > 0.5)
       {
@@ -1701,8 +1716,7 @@ vec4 applyRule28Match(vec4 res, vec4 pairSq)
   vec4 sh18 = FLAG(res, BIT_SHALLOW), st18 = FLAG(res, BIT_STEEP), sec18 = FLAG(res, BIT_SEC);
   vec4 dN18Sq = mix(vec4(sDSq, sBSq, sFSq, sHSq), vec4(sBSq, sFSq, sHSq, sDSq), sh18);
   vec4 dO18Sq = mix(vec4(sBSq, sFSq, sHSq, sDSq), vec4(sDSq, sBSq, sFSq, sHSq), sh18);
-  vec4 u18 = cut4(res) * FLAG(res, BIT_LINE) * abs(sh18 - st18)
-           * (1.0 - FLAG(res, BIT_LONG3)) * (1.0 - FLAG(res, BIT_LONG4))
+  vec4 u18 = rIsPure21(res)
            * mix(sh18, st18, sec18)
            * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_MATCH_EDGE))))
            * vec4(lessThan(dN18Sq, vec4(SQ255(60.0))))
@@ -2061,8 +2075,7 @@ void main()
       }
     }
     res = promote21Cont(res, pairSq);
-    if (loneE || dot(cut4(res) * FLAG(res, BIT_LINE) * abs(FLAG(res, BIT_SHALLOW) - FLAG(res, BIT_STEEP))
-        * vec4(equal(FLAG(res, BIT_LONG3) + FLAG(res, BIT_LONG4), vec4(0.0)))
+    if (loneE || dot(rIsPure21(res)
         * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))))
         * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(XBRZ_SAME_M)))), vec4(1.0)) > 0.0)
       res = diagStroke41(res, loneE, pairSq);
@@ -2117,11 +2130,11 @@ void main()
     // 2:1 color-tunneling fix: if a 2:1 cut paints its long-edge neighbor (wY for SHALLOW, wX for STEEP)
     // while that neighbor's facing 2:1 cut overwrites the entire shared edge with a distinct third color
     // (diag) closer to our other corner leg, flip BIT_SEC so we join the stripe cleanly.
-    vec4 c21t = cut4(res) * FLAG(res, BIT_LINE) * (1.0 - FLAG(res, BIT_LONG3)) * (1.0 - FLAG(res, BIT_LONG4))
-              * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_SAME_M))));
+    vec4 c21t = rIsPure21(res) * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_SAME_M))));
     vec4 rSecT = FLAG(res, BIT_SEC);
-    vec4 tunSh = c21t * FLAG(res, BIT_SHALLOW) * (1.0 - FLAG(res, BIT_STEEP)) * rSecT;
-    vec4 tunSt = c21t * FLAG(res, BIT_STEEP)   * (1.0 - FLAG(res, BIT_SHALLOW)) * (1.0 - rSecT);
+    vec4 shT = FLAG(res, BIT_SHALLOW);
+    vec4 tunSh = c21t * shT * rSecT;
+    vec4 tunSt = c21t * (1.0 - shT) * (1.0 - rSecT);
     if (dot(tunSh + tunSt, vec4(1.0)) > 0.5)
     {
       ensureCardInfo();
