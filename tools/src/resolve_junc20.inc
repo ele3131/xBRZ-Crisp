@@ -110,7 +110,7 @@ vec2 straight21(Roles r, vec3 E, float ln, float uwSq, float euSq, float ewSq)
   return vec2(1.0, takes ? 1.0 : 0.0);
 }
 
-#define ROLES_0(s) makeRoles(vX, hX, B, D, A, C, G, uu, ll, ruu, lld, llu, luu, H, F, I, s)
-#define ROLES_1(s) makeRoles(vY, hY, F, B, C, I, A, rr, uu, rrd, luu, ruu, rru, D, H, G, s)
-#define ROLES_2(s) makeRoles(vZ, hZ, H, F, I, G, C, dd, rr, ldd, rru, rrd, rdd, B, D, A, s)
-#define ROLES_3(s) makeRoles(vW, hW, D, H, G, A, I, ll, dd, llu, rdd, ldd, lld, F, B, C, s)
+#define ROLES_0(s) makeRoles(vX, hX, gCB, gCD, gCA, gCC, gCG, uu, ll, ruu, lld, llu, luu, gCH, gCF, gCI, s)
+#define ROLES_1(s) makeRoles(vY, hY, gCF, gCB, gCC, gCI, gCA, rr, uu, rrd, luu, ruu, rru, gCD, gCH, gCG, s)
+#define ROLES_2(s) makeRoles(vZ, hZ, gCH, gCF, gCI, gCG, gCC, dd, rr, ldd, rru, rrd, rdd, gCB, gCD, gCA, s)
+#define ROLES_3(s) makeRoles(vW, hW, gCD, gCH, gCG, gCA, gCI, ll, dd, llu, rdd, ldd, lld, gCF, gCB, gCC, s)

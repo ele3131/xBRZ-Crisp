@@ -539,7 +539,7 @@ vec2 gOrigInv = vec2(0.0), gOrigMax = vec2(0.0);
 #define INFO_STEP gSrcInv
 #endif""",
         "@RESOLVE_GLOBALS@": """#if __VERSION__ < 300
-vec2 ocoord = vec2(0.0);
+vec2 coord = vec2(0.0), ocoord = vec2(0.0);
 #endif""",
         "@RESOLVE_COORDS@": """#if __VERSION__ >= 300
   gSrcMaxI = ivec2(InputSize) - ivec2(1);
@@ -551,11 +551,8 @@ vec2 ocoord = vec2(0.0);
   gOrigInv = 1.0 / PassPrev2TextureSize;
   gOrigMax = (ORIG_INPUT_SIZE - 0.5) * gOrigInv;
   vec2 pos = fract(vTexCoord * TextureSize) - vec2(0.5, 0.5);
-  vec2 coord = vTexCoord - pos * gSrcInv;
-//#crisp{
+  coord = vTexCoord - pos * gSrcInv;
   ocoord = coord * TextureSize * gOrigInv;
-//#crisp}
-//#plain   vec2 ocoord = coord * TextureSize * gOrigInv;
 #endif""",
         "@STAGE_MATCH@": f"""
 #pragma parameter XBRZ_MINC "xBRZ: minimum contrast to round a corner (x/255, 0 = off)" 20 0 80 2

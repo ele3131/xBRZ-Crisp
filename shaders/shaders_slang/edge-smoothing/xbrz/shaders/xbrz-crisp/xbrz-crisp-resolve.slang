@@ -207,6 +207,45 @@ float wordLine45(bool sec) { return sec ? (1.0 + BIT_LINE + BIT_SEC) : (1.0 + BI
 #endif
 #define INFO_AT(x, y) floor(INFO_RAW(x, y) * 255.0 + 0.5)
 
+
+
+vec4 gIB, gID, gIF, gIH;
+vec4 gIA, gIC, gIG, gII;
+vec3 gCE, gCA, gCC, gCG, gCI;
+bool gHaveCardI, gHaveDiagI, gHaveE, gHaveDiagC;
+
+void ensureCardInfo()
+{
+  if (!gHaveCardI)
+  {
+    gIB = INFO_AT( 0.0, -1.0); gID = INFO_AT(-1.0,  0.0);
+    gIF = INFO_AT( 1.0,  0.0); gIH = INFO_AT( 0.0,  1.0);
+    gHaveCardI = true;
+  }
+}
+void ensureDiagInfo()
+{
+  if (!gHaveDiagI)
+  {
+    gIA = INFO_AT(-1.0, -1.0); gIC = INFO_AT( 1.0, -1.0);
+    gIG = INFO_AT(-1.0,  1.0); gII = INFO_AT( 1.0,  1.0);
+    gHaveDiagI = true;
+  }
+}
+void ensureE()
+{
+  if (!gHaveE) { gCE = toYCbCr(P(0.0, 0.0)); gHaveE = true; }
+}
+void ensureDiagPix()
+{
+  if (!gHaveDiagC)
+  {
+    gCA = toYCbCr(P(-1.0, -1.0)); gCC = toYCbCr(P( 1.0, -1.0));
+    gCG = toYCbCr(P(-1.0,  1.0)); gCI = toYCbCr(P( 1.0,  1.0));
+    gHaveDiagC = true;
+  }
+}
+
 //#crisp{
 // ---- Tunables of rules 14 and 17 to 25 (distances in x/255, like XBRZ_MINC), in rule order ----
 #define XBRZ_SAME 15.0         // the tolerance of sameColor (the default tolerance, fixed here)
@@ -241,7 +280,29 @@ float wordLine45(bool sec) { return sec ? (1.0 + BIT_LINE + BIT_SEC) : (1.0 + BI
 #define XBRZ_HOOK 90.0         // 24. a line between two colors this far apart needs a corner to go on to
 
 // ---- Helpers of the Crisp rules ----
+vec3 gCB, gCD, gCF, gCH;
+vec4 gCutA, gCutC, gCutG, gCutI;
+bool gHaveCardC, gHaveDiagCut;
 
+void ensureCardPix()
+{
+  if (!gHaveCardC)
+  {
+    gCB = toYCbCr(P( 0.0, -1.0)); gCD = toYCbCr(P(-1.0,  0.0));
+    gCF = toYCbCr(P( 1.0,  0.0)); gCH = toYCbCr(P( 0.0,  1.0));
+    gHaveCardC = true;
+  }
+}
+void ensureDiagCut()
+{
+  ensureDiagInfo();
+  if (!gHaveDiagCut)
+  {
+    gCutA = p0CutNoWeak(gIA); gCutC = p0CutNoWeak(gIC);
+    gCutG = p0CutNoWeak(gIG); gCutI = p0CutNoWeak(gII);
+    gHaveDiagCut = true;
+  }
+}
 
 const vec2 vX = vec2(0., -1.), hX = vec2(-1., 0.), vY = vec2(1., 0.), hY = vec2(0., -1.);
 const vec2 vZ = vec2(0., 1.), hZ = vec2(1., 0.), vW = vec2(-1., 0.), hW = vec2(0., 1.);
@@ -387,9 +448,7 @@ bool blockedByQ3(vec2 stepOff, vec2 h, vec2 v, bool steep, vec3 pStep, vec3 pH, 
 }
 
 void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShallowLine,
-                 vec4 iB, vec4 iD, vec4 iF, vec4 iH, vec4 dE1Sq, vec4 dLOSq,
-                 bool haveE, vec3 cachedE, bool haveCardPix, vec3 cBpix, vec3 cDpix, vec3 cFpix, vec3 cHpix,
-                 bool haveDiagPix, vec3 cachedA, vec3 cachedC, vec3 cachedG, vec3 cachedI,
+                 vec4 dE1Sq, vec4 dLOSq,
                  out vec4 nn, out vec4 ty, out vec4 thinN, out vec4 thinSteep)
 {
   nn = vec4(0.0); ty = vec4(0.0); thinN = vec4(0.0); thinSteep = vec4(0.0);
@@ -404,12 +463,13 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
     free = max(free, isCut(blendResult) * vec4(lessThan(dNSq, (XBRZ_JUNC_TONE * XBRZ_JUNC_TONE) * dLOSq))
                    * vec4(greaterThan(dLOSq, vec4(SQ255(XBRZ_STRAIGHT)))));
   }
-  vec4 cSt = free * p0DrawsLine(vec4(iB.x, iF.y, iH.z, iD.w));
-  vec4 cSh = free * p0DrawsLine(vec4(iD.x, iB.y, iF.z, iH.w));
+  vec4 cSt = free * p0DrawsLine(vec4(gIB.x, gIF.y, gIH.z, gID.w));
+  vec4 cSh = free * p0DrawsLine(vec4(gID.x, gIB.y, gIF.z, gIH.w));
   if (!any(greaterThan(lineOn + cSt + cSh, vec4(0.0)))) return;
-  vec4 xSt = vec4(FLAG(iB.x, BIT_STEEP), FLAG(iF.y, BIT_STEEP), FLAG(iH.z, BIT_STEEP), FLAG(iD.w, BIT_STEEP));
-  vec4 xSh = vec4(FLAG(iD.x, BIT_SHALLOW), FLAG(iB.y, BIT_SHALLOW), FLAG(iF.z, BIT_SHALLOW), FLAG(iH.w, BIT_SHALLOW));
-  vec3 E0 = haveE ? cachedE : toYCbCr(P(0., 0.));
+  vec4 xSt = vec4(FLAG(gIB.x, BIT_STEEP), FLAG(gIF.y, BIT_STEEP), FLAG(gIH.z, BIT_STEEP), FLAG(gID.w, BIT_STEEP));
+  vec4 xSh = vec4(FLAG(gID.x, BIT_SHALLOW), FLAG(gIB.y, BIT_SHALLOW), FLAG(gIF.z, BIT_SHALLOW), FLAG(gIH.w, BIT_SHALLOW));
+  ensureE();
+  vec3 E0 = gCE;
   for (int k = 0; k < 4; k++)
   {
     vec4 m = vec4(float(k == 0), float(k == 1), float(k == 2), float(k == 3));
@@ -418,9 +478,9 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
     vec2 h = k == 0 ? hX : (k == 1 ? hY : (k == 2 ? hZ : hW));
     float lo = dot(m, lineOn), xs = dot(m, xSt), xh = dot(m, xSh);
     bool ryOk = dot(m, dLOSq) <= SQ255(XBRZ_TONE);
-    vec3 vPix = haveCardPix ? (k == 0 ? cBpix : (k == 1 ? cFpix : (k == 2 ? cHpix : cDpix))) : vec3(0.0);
-    vec3 hPix = haveCardPix ? (k == 0 ? cDpix : (k == 1 ? cBpix : (k == 2 ? cFpix : cHpix))) : vec3(0.0);
-    bool haveVPix = haveCardPix, haveHPix = haveCardPix;
+    vec3 vPix = gHaveCardC ? (k == 0 ? gCB : (k == 1 ? gCF : (k == 2 ? gCH : gCD))) : vec3(0.0);
+    vec3 hPix = gHaveCardC ? (k == 0 ? gCD : (k == 1 ? gCB : (k == 2 ? gCF : gCH))) : vec3(0.0);
+    bool haveVPix = gHaveCardC, haveHPix = gHaveCardC;
     bool steepOk = false, shallowOk = false;
     if (dot(m, cSt) > 0.0)
     {
@@ -438,7 +498,7 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
           thinS = thinEnd(r2, r3, true, xs);
           if (thinS > 0.0)
           {
-            vec3 vhPix = haveDiagPix ? (k == 0 ? cachedA : (k == 1 ? cachedC : (k == 2 ? cachedI : cachedG))) : at(v + h);
+            vec3 vhPix = gHaveDiagC ? (k == 0 ? gCA : (k == 1 ? gCC : (k == 2 ? gCI : gCG))) : at(v + h);
             if (blockedByQ3(v, h, v, true, vPix, vhPix, at(2.0 * v))) thinS = 0.0;
           }
         }
@@ -461,7 +521,7 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
         vec3 X = (j < 2) ? E0 : ((j < 4) ? vPix : hPix);
         vec3 Y = (j == 0 && haveVPix) ? vPix
                : ((j == 1 && haveHPix) ? hPix
-               : (((j == 3 || j == 5) && haveDiagPix) ? (k == 0 ? cachedA : (k == 1 ? cachedC : (k == 2 ? cachedI : cachedG)))
+               : (((j == 3 || j == 5) && gHaveDiagC) ? (k == 0 ? gCA : (k == 1 ? gCC : (k == 2 ? gCI : gCG)))
                : at(s + a)));
         if (!withinY255(X, Y, XBRZ_STRAIGHT_LONG))
         {
@@ -475,7 +535,7 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
     float thinSh = shallowOk ? thinEnd(r4, r5, false, xh) : 0.0;
     if (thinSh > 0.0)
     {
-      vec3 vhPix = haveDiagPix ? (k == 0 ? cachedA : (k == 1 ? cachedC : (k == 2 ? cachedI : cachedG))) : at(h + v);
+      vec3 vhPix = gHaveDiagC ? (k == 0 ? gCA : (k == 1 ? gCC : (k == 2 ? gCI : gCG))) : at(h + v);
       if (blockedByQ3(h, h, v, false, hPix, at(2.0 * h), vhPix)) thinSh = 0.0;
     }
     vec2 sl = stepSlope(r0, r1, dot(m, haveSteepLine), dot(m, haveShallowLine));
@@ -603,57 +663,42 @@ vec2 straight21(Roles r, vec3 E, float ln, float uwSq, float euSq, float ewSq)
   return vec2(1.0, takes ? 1.0 : 0.0);
 }
 
-#define ROLES_0(s) makeRoles(vX, hX, B, D, A, C, G, uu, ll, ruu, lld, llu, luu, H, F, I, s)
-#define ROLES_1(s) makeRoles(vY, hY, F, B, C, I, A, rr, uu, rrd, luu, ruu, rru, D, H, G, s)
-#define ROLES_2(s) makeRoles(vZ, hZ, H, F, I, G, C, dd, rr, ldd, rru, rrd, rdd, B, D, A, s)
-#define ROLES_3(s) makeRoles(vW, hW, D, H, G, A, I, ll, dd, llu, rdd, ldd, lld, F, B, C, s)
+#define ROLES_0(s) makeRoles(vX, hX, gCB, gCD, gCA, gCC, gCG, uu, ll, ruu, lld, llu, luu, gCH, gCF, gCI, s)
+#define ROLES_1(s) makeRoles(vY, hY, gCF, gCB, gCC, gCI, gCA, rr, uu, rrd, luu, ruu, rru, gCD, gCH, gCG, s)
+#define ROLES_2(s) makeRoles(vZ, hZ, gCH, gCF, gCI, gCG, gCC, dd, rr, ldd, rru, rrd, rdd, gCB, gCD, gCA, s)
+#define ROLES_3(s) makeRoles(vW, hW, gCD, gCH, gCG, gCA, gCI, ll, dd, llu, rdd, ldd, lld, gCF, gCB, gCC, s)
 //#crisp}
 
 void main()
 {
   gMaxI = ivec2(ORIG_SIZE.xy) - ivec2(1);
   gIpx = clamp(ivec2(floor(vTexCoord * ORIG_SIZE.xy)), ivec2(0), gMaxI);
+  gHaveCardI = false; gHaveDiagI = false; gHaveE = false; gHaveDiagC = false;
+//#crisp{
+  gHaveCardC = false; gHaveDiagCut = false;
+//#crisp}
   vec4 info = INFO_AT(0.0, 0.0);
   bool infoZero = dot(info, vec4(1.0)) < 0.5;
-  vec4 iB = vec4(0.0), iD = vec4(0.0), iF = vec4(0.0), iH = vec4(0.0);
 //#plain   if (infoZero) { FRAG_OUT = vec4(0.0); return; }
 //#crisp{
   if (infoZero && XBRZ_MINC <= 0.0) { FRAG_OUT = vec4(0.0); return; }
-  iB = INFO_AT( 0.0, -1.0); iD = INFO_AT(-1.0,  0.0);
-  iF = INFO_AT( 1.0,  0.0); iH = INFO_AT( 0.0,  1.0);
-  if (infoZero && dot(p0DrawsLine(vec4(iB.x, iF.y, iH.z, iD.w)) + p0DrawsLine(vec4(iD.x, iB.y, iF.z, iH.w)), vec4(1.0)) < 0.5)
+  ensureCardInfo();
+  if (infoZero && dot(p0DrawsLine(vec4(gIB.x, gIF.y, gIH.z, gID.w)) + p0DrawsLine(vec4(gID.x, gIB.y, gIF.z, gIH.w)), vec4(1.0)) < 0.5)
   { FRAG_OUT = vec4(0.0); return; }
-//#crisp}
-//#plain   bool haveCardInfo = false;
-//#crisp{
   vec4 blockedBit = p0IsBlocked(info);
 //#crisp}
   vec4 blendResult = BLEND(info);
-  vec4 iA = vec4(0.0), iC = vec4(0.0), iG = vec4(0.0), iI = vec4(0.0);
-  bool haveDiagInfo = false;
-  vec3 cachedE = vec3(0.0);
-  bool haveE = false;
-//#crisp{
-  vec3 cachedA = vec3(0.0), cachedC = vec3(0.0), cachedG = vec3(0.0), cachedI = vec3(0.0);
-  bool haveDiagPix = false;
-  vec3 cBpix = vec3(0.0), cDpix = vec3(0.0), cFpix = vec3(0.0), cHpix = vec3(0.0);
-  bool haveCardPix = false;
-//#crisp}
 
   vec4 weak = vec4(equal(blendResult, vec4(3.0)));
   if (max(max(info.x, info.y), max(info.z, info.w)) >= 128.0 || dot(weak, vec4(1.0)) > 0.0)
   {
     vec4 blocked = floor(info / 128.0);
     info = mod(info, 128.0);
-    iC = INFO_AT( 1.0,-1.0);
-    iG = INFO_AT(-1.0, 1.0);
-    iI = INFO_AT( 1.0, 1.0);
-    iA = INFO_AT(-1.0,-1.0);
-    haveDiagInfo = true;
-    vec4 aA = p0ActiveCut(iC);
-    vec4 aB = p0ActiveCut(iG);
-    vec4 aC = p0ActiveCut(iI);
-    vec4 aD = p0ActiveCut(iA);
+    ensureDiagInfo();
+    vec4 aA = p0ActiveCut(gIC);
+    vec4 aB = p0ActiveCut(gIG);
+    vec4 aC = p0ActiveCut(gII);
+    vec4 aD = p0ActiveCut(gIA);
 
     // ---- 2. Diagonal limit: a blocked corner is cut only where it continues a cut ----
     vec4 chain = vec4(max(aA.x, aB.x), max(aC.y, aD.y), max(aA.z, aB.z), max(aC.w, aD.w));
@@ -664,13 +709,13 @@ void main()
       // faces the shared cardinal neighbor when that diagonal neighbor belongs to the shared
       // cardinal's region (< 45) rather than E's region (>= 60).
       vec4 b45 = blocked * p0IsLine45(info);
-      vec4 oppCut = p0CutNoWeak(vec4(iA.z, iC.w, iI.x, iG.y));
-      vec4 farA = vec4(FLAG(iC.x, BIT_SHALLOW), FLAG(iI.y, BIT_SHALLOW), FLAG(iG.z, BIT_SHALLOW), FLAG(iA.w, BIT_SHALLOW));
-      vec4 farB = vec4(FLAG(iG.x, BIT_STEEP),   FLAG(iA.y, BIT_STEEP),   FLAG(iC.z, BIT_STEEP),   FLAG(iI.w, BIT_STEEP));
+      vec4 oppCut = p0CutNoWeak(vec4(gIA.z, gIC.w, gII.x, gIG.y));
+      vec4 farA = vec4(FLAG(gIC.x, BIT_SHALLOW), FLAG(gII.y, BIT_SHALLOW), FLAG(gIG.z, BIT_SHALLOW), FLAG(gIA.w, BIT_SHALLOW));
+      vec4 farB = vec4(FLAG(gIG.x, BIT_STEEP),   FLAG(gIA.y, BIT_STEEP),   FLAG(gIC.z, BIT_STEEP),   FLAG(gII.w, BIT_STEEP));
       vec4 a1 = vec4(aA.x, aC.y, aB.z, aD.w);
       vec4 a2 = vec4(aB.x, aD.y, aA.z, aC.w);
-      vec4 ln1 = vec4(FLAG(iC.x, BIT_LINE), FLAG(iI.y, BIT_LINE), FLAG(iG.z, BIT_LINE), FLAG(iA.w, BIT_LINE));
-      vec4 ln2 = vec4(FLAG(iG.x, BIT_LINE), FLAG(iA.y, BIT_LINE), FLAG(iC.z, BIT_LINE), FLAG(iI.w, BIT_LINE));
+      vec4 ln1 = vec4(FLAG(gIC.x, BIT_LINE), FLAG(gII.y, BIT_LINE), FLAG(gIG.z, BIT_LINE), FLAG(gIA.w, BIT_LINE));
+      vec4 ln2 = vec4(FLAG(gIG.x, BIT_LINE), FLAG(gIA.y, BIT_LINE), FLAG(gIC.z, BIT_LINE), FLAG(gII.w, BIT_LINE));
       a1 *= mix(vec4(1.0), max(ln1, oppCut), b45);
       a2 *= mix(vec4(1.0), max(ln2, oppCut), b45);
       chain = mix(chain, max(a1, a2), b45);
@@ -678,29 +723,19 @@ void main()
       vec4 chFarOnly = b45 * chain * (1.0 - chSafe);
       if (dot(chFarOnly, vec4(1.0)) > 0.5)
       {
-        if (!haveE) { cachedE = toYCbCr(P(0., 0.)); haveE = true; }
-        if (!haveDiagPix)
-        {
-          cachedA = toYCbCr(P(-1., -1.)); cachedC = toYCbCr(P( 1., -1.));
-          cachedG = toYCbCr(P(-1.,  1.)); cachedI = toYCbCr(P( 1.,  1.));
-          haveDiagPix = true;
-        }
-        if (!haveCardPix)
-        {
-          cBpix = toYCbCr(P( 0., -1.)); cDpix = toYCbCr(P(-1.,  0.));
-          cFpix = toYCbCr(P( 1.,  0.)); cHpix = toYCbCr(P( 0.,  1.));
-          haveCardPix = true;
-        }
-        float sEC = float(withinY255(cachedE, cachedC, 60.0));
-        float sEG = float(withinY255(cachedE, cachedG, 60.0));
-        float sEI = float(withinY255(cachedE, cachedI, 60.0));
-        float sEA = float(withinY255(cachedE, cachedA, 60.0));
+        ensureE();
+        ensureDiagPix();
+        ensureCardPix();
+        float sEC = float(withinY255(gCE, gCC, 60.0));
+        float sEG = float(withinY255(gCE, gCG, 60.0));
+        float sEI = float(withinY255(gCE, gCI, 60.0));
+        float sEA = float(withinY255(gCE, gCA, 60.0));
         vec4 s1 = vec4(sEC, sEI, sEG, sEA);
         vec4 s2 = vec4(sEG, sEA, sEC, sEI);
-        vec4 sameCard1 = vec4(float(withinY255(cBpix, cachedC, 45.0)), float(withinY255(cFpix, cachedI, 45.0)),
-                              float(withinY255(cHpix, cachedG, 45.0)), float(withinY255(cDpix, cachedA, 45.0)));
-        vec4 sameCard2 = vec4(float(withinY255(cDpix, cachedG, 45.0)), float(withinY255(cBpix, cachedA, 45.0)),
-                              float(withinY255(cFpix, cachedC, 45.0)), float(withinY255(cHpix, cachedI, 45.0)));
+        vec4 sameCard1 = vec4(float(withinY255(gCB, gCC, 45.0)), float(withinY255(gCF, gCI, 45.0)),
+                              float(withinY255(gCH, gCG, 45.0)), float(withinY255(gCD, gCA, 45.0)));
+        vec4 sameCard2 = vec4(float(withinY255(gCD, gCG, 45.0)), float(withinY255(gCB, gCA, 45.0)),
+                              float(withinY255(gCF, gCC, 45.0)), float(withinY255(gCH, gCI, 45.0)));
         vec4 okFar = max(a1 * farA * max(s1, 1.0 - sameCard1), a2 * farB * max(s2, 1.0 - sameCard2));
         chain = mix(chain, max(chSafe, okFar), chFarOnly);
       }
@@ -710,29 +745,15 @@ void main()
     vec4 meet = vec4(0.0);
     if (dot(lineB, vec4(1.0)) > 0.0)
     {
-      if (!haveE) { cachedE = toYCbCr(P(0., 0.)); haveE = true; }
-//#plain       iD = INFO_AT(-1.0, 0.0);
-//#plain       iF = INFO_AT( 1.0, 0.0);
-//#plain       iB = INFO_AT( 0.0,-1.0);
-//#plain       iH = INFO_AT( 0.0, 1.0);
-//#plain       haveCardInfo = true;
+      ensureE();
+      ensureCardInfo();
       vec4 sec2 = FLAG(info, BIT_SEC);
-      vec4 nO = vec4(mix(iD.z, iB.z, sec2.x), mix(iB.w, iF.w, sec2.y), mix(iF.x, iH.x, sec2.z), mix(iH.y, iD.y, sec2.w));
-//#plain       vec3 mA = toYCbCr(P(-1., -1.)), mC = toYCbCr(P( 1., -1.));
-//#plain       vec3 mG = toYCbCr(P(-1.,  1.)), mI = toYCbCr(P( 1.,  1.));
-//#crisp{
-      if (!haveDiagPix)
-      {
-        cachedA = toYCbCr(P(-1., -1.)); cachedC = toYCbCr(P( 1., -1.));
-        cachedG = toYCbCr(P(-1.,  1.)); cachedI = toYCbCr(P( 1.,  1.));
-        haveDiagPix = true;
-      }
-      vec3 mA = cachedA, mC = cachedC, mG = cachedG, mI = cachedI;
-//#crisp}
-      vec3 dX = sec2.x > 0.5 ? mC : mG, dY = sec2.y > 0.5 ? mI : mA;
-      vec3 dZ = sec2.z > 0.5 ? mG : mC, dW = sec2.w > 0.5 ? mA : mI;
-      vec4 sameE = vec4(float(withinEqY255(cachedE, dX, 20.0)), float(withinEqY255(cachedE, dY, 20.0)),
-                        float(withinEqY255(cachedE, dZ, 20.0)), float(withinEqY255(cachedE, dW, 20.0)));
+      vec4 nO = vec4(mix(gID.z, gIB.z, sec2.x), mix(gIB.w, gIF.w, sec2.y), mix(gIF.x, gIH.x, sec2.z), mix(gIH.y, gID.y, sec2.w));
+      ensureDiagPix();
+      vec3 dX = sec2.x > 0.5 ? gCC : gCG, dY = sec2.y > 0.5 ? gCI : gCA;
+      vec3 dZ = sec2.z > 0.5 ? gCG : gCC, dW = sec2.w > 0.5 ? gCA : gCI;
+      vec4 sameE = vec4(float(withinEqY255(gCE, dX, 20.0)), float(withinEqY255(gCE, dY, 20.0)),
+                        float(withinEqY255(gCE, dZ, 20.0)), float(withinEqY255(gCE, dW, 20.0)));
       meet = p0ActiveCut(nO) * FLAG(nO, BIT_LINE)
            * max(1.0 - abs(FLAG(nO, BIT_SEC) - sec2), abs(FLAG(nO, BIT_SEC) - sec2) * sameE)
            * FLAG(info, BIT_LINE);
@@ -742,29 +763,24 @@ void main()
         // A blocked line corner whose 2:1 partner (iB.z/iD.z) draws a steep/shallow 2:1 line
         // along E's own color (E ~ C for steep x, E ~ G for shallow x) continues that 2:1 edge,
         // unless E is a flat 2D background corner bridging two unrelated foreground colors.
-        vec4 sEC2 = vec4(float(withinEqY255(cachedE, mC, 20.0)), float(withinEqY255(cachedE, mI, 20.0)),
-                         float(withinEqY255(cachedE, mG, 20.0)), float(withinEqY255(cachedE, mA, 20.0)));
+        vec4 sEC2 = vec4(float(withinEqY255(gCE, gCC, 20.0)), float(withinEqY255(gCE, gCI, 20.0)),
+                         float(withinEqY255(gCE, gCG, 20.0)), float(withinEqY255(gCE, gCA, 20.0)));
         vec4 sEG2 = sEC2.zwxy;
-        vec4 wSt2 = vec4(iB.z, iF.w, iH.x, iD.y);
-        vec4 wSh2 = vec4(iD.z, iB.w, iF.x, iH.y);
+        vec4 wSt2 = vec4(gIB.z, gIF.w, gIH.x, gID.y);
+        vec4 wSh2 = vec4(gID.z, gIB.w, gIF.x, gIH.y);
         vec4 mSt2 = lineB * p0ActiveCut(wSt2) * FLAG(wSt2, BIT_LINE) * FLAG(wSt2, BIT_STEEP) * (1.0 - FLAG(wSt2, BIT_SHALLOW)) * sEC2;
         vec4 mSh2 = lineB * p0ActiveCut(wSh2) * FLAG(wSh2, BIT_LINE) * FLAG(wSh2, BIT_SHALLOW) * (1.0 - FLAG(wSh2, BIT_STEEP)) * sEG2;
         vec4 m21 = max(mSt2, mSh2);
         if (dot(m21, vec4(1.0)) > 0.5)
         {
-          if (!haveCardPix)
-          {
-            cBpix = toYCbCr(P(0., -1.)); cDpix = toYCbCr(P(-1., 0.));
-            cFpix = toYCbCr(P(1.,  0.)); cHpix = toYCbCr(P( 0., 1.));
-            haveCardPix = true;
-          }
-          float sEB2 = float(withinEqY255(cachedE, cBpix, 20.0)), sED2 = float(withinEqY255(cachedE, cDpix, 20.0));
-          float sEF2 = float(withinEqY255(cachedE, cFpix, 20.0)), sEH2 = float(withinEqY255(cachedE, cHpix, 20.0));
+          ensureCardPix();
+          float sEB2 = float(withinEqY255(gCE, gCB, 20.0)), sED2 = float(withinEqY255(gCE, gCD, 20.0));
+          float sEF2 = float(withinEqY255(gCE, gCF, 20.0)), sEH2 = float(withinEqY255(gCE, gCH, 20.0));
           vec4 flatOpp2 = vec4(sEF2 * sEH2, sED2 * sEH2, sED2 * sEB2, sEF2 * sEB2);
-          vec4 samePair2 = vec4(float(withinEqY255(cBpix, cDpix, 20.0)), float(withinEqY255(cBpix, cFpix, 20.0)),
-                                float(withinEqY255(cFpix, cHpix, 20.0)), float(withinEqY255(cHpix, cDpix, 20.0)));
-          float dLB2 = cBpix.x - cachedE.x, dLD2 = cDpix.x - cachedE.x;
-          float dLF2 = cFpix.x - cachedE.x, dLH2 = cHpix.x - cachedE.x;
+          vec4 samePair2 = vec4(float(withinEqY255(gCB, gCD, 20.0)), float(withinEqY255(gCB, gCF, 20.0)),
+                                float(withinEqY255(gCF, gCH, 20.0)), float(withinEqY255(gCH, gCD, 20.0)));
+          float dLB2 = gCB.x - gCE.x, dLD2 = gCD.x - gCE.x;
+          float dLF2 = gCF.x - gCE.x, dLH2 = gCH.x - gCE.x;
           vec4 samePol2 = vec4(greaterThanEqual(vec4(dLB2 * dLD2, dLB2 * dLF2, dLF2 * dLH2, dLH2 * dLD2), vec4(0.0)));
           meet = max(meet, m21 * max((1.0 - flatOpp2) * samePol2, samePair2));
         }
@@ -774,19 +790,14 @@ void main()
 //#crisp{
     if (XBRZ_MINC > 0.0 && dot(blocked * max(chain, meet), vec4(1.0)) > 0.5)
     {
-      if (!haveE) { cachedE = toYCbCr(P(0., 0.)); haveE = true; }
-      if (!haveCardPix)
-      {
-        cBpix = toYCbCr(P(0., -1.)); cDpix = toYCbCr(P(-1., 0.));
-        cFpix = toYCbCr(P(1.,  0.)); cHpix = toYCbCr(P( 0., 1.));
-        haveCardPix = true;
-      }
-      float minS2 = min(min(distSqY(cachedE, cBpix), distSqY(cachedE, cDpix)),
-                        min(distSqY(cachedE, cFpix), distSqY(cachedE, cHpix)));
-      float minP2 = min(min(distSqY(cBpix, cDpix), distSqY(cBpix, cFpix)),
-                        min(distSqY(cFpix, cHpix), distSqY(cHpix, cDpix)));
-      if (minS2 >= SQ255(20.0) && withinY255(cDpix, cFpix, XBRZ_SAME)
-          && withinY255(cBpix, cHpix, XBRZ_SAME) && minP2 > SQ255(100.0))
+      ensureE();
+      ensureCardPix();
+      float minS2 = min(min(distSqY(gCE, gCB), distSqY(gCE, gCD)),
+                        min(distSqY(gCE, gCF), distSqY(gCE, gCH)));
+      float minP2 = min(min(distSqY(gCB, gCD), distSqY(gCB, gCF)),
+                        min(distSqY(gCF, gCH), distSqY(gCH, gCD)));
+      if (minS2 >= SQ255(20.0) && withinY255(gCD, gCF, XBRZ_SAME)
+          && withinY255(gCB, gCH, XBRZ_SAME) && minP2 > SQ255(100.0))
       {
         chain *= 1.0 - blocked;
         meet *= 1.0 - blocked;
@@ -806,14 +817,9 @@ void main()
                     * vec4(equal(st1, st1.zwxy)) * vec4(equal(sh1, sh1.zwxy));
       if (dot(oppWeak1, vec4(1.0)) > 0.5)
       {
-        if (!haveCardPix)
-        {
-          cBpix = toYCbCr(P(0., -1.)); cDpix = toYCbCr(P(-1., 0.));
-          cFpix = toYCbCr(P(1.,  0.)); cHpix = toYCbCr(P( 0., 1.));
-          haveCardPix = true;
-        }
-        vec4 sPair1 = vec4(float(sameColor(cBpix, cDpix)), float(sameColor(cBpix, cFpix)),
-                           float(sameColor(cFpix, cHpix)), float(sameColor(cHpix, cDpix)));
+        ensureCardPix();
+        vec4 sPair1 = vec4(float(sameColor(gCB, gCD)), float(sameColor(gCB, gCF)),
+                           float(sameColor(gCF, gCH)), float(sameColor(gCH, gCD)));
         wKeep1 = max(wKeep1, oppWeak1 * sPair1);
       }
     }
@@ -828,20 +834,13 @@ void main()
   vec4 tone = p0IsTone(info) * vec4(greaterThan(blendResult, vec4(0.0)));
   if (tone.x + tone.y + tone.z + tone.w > 0.0)
   {
-//#plain     if (!haveCardInfo)
-//#plain     {
-//#plain       iD = INFO_AT(-1.0, 0.0);
-//#plain       iF = INFO_AT( 1.0, 0.0);
-//#plain       iB = INFO_AT( 0.0,-1.0);
-//#plain       iH = INFO_AT( 0.0, 1.0);
-//#plain       haveCardInfo = true;
-//#plain     }
-    vec4 drawL = p0DrawsLine(iD), drawR = p0DrawsLine(iF);
-    vec4 drawU = p0DrawsLine(iB), drawD = p0DrawsLine(iH);
-    vec4 steepN = vec4(drawL.z * FLAG(iD.z, BIT_STEEP), drawU.w * FLAG(iB.w, BIT_STEEP),
-                       drawR.x * FLAG(iF.x, BIT_STEEP), drawD.y * FLAG(iH.y, BIT_STEEP));
-    vec4 shallowN = vec4(drawU.z * FLAG(iB.z, BIT_SHALLOW), drawR.w * FLAG(iF.w, BIT_SHALLOW),
-                         drawD.x * FLAG(iH.x, BIT_SHALLOW), drawL.y * FLAG(iD.y, BIT_SHALLOW));
+    ensureCardInfo();
+    vec4 drawL = p0DrawsLine(gID), drawR = p0DrawsLine(gIF);
+    vec4 drawU = p0DrawsLine(gIB), drawD = p0DrawsLine(gIH);
+    vec4 steepN = vec4(drawL.z * FLAG(gID.z, BIT_STEEP), drawU.w * FLAG(gIB.w, BIT_STEEP),
+                       drawR.x * FLAG(gIF.x, BIT_STEEP), drawD.y * FLAG(gIH.y, BIT_STEEP));
+    vec4 shallowN = vec4(drawU.z * FLAG(gIB.z, BIT_SHALLOW), drawR.w * FLAG(gIF.w, BIT_SHALLOW),
+                         drawD.x * FLAG(gIH.x, BIT_SHALLOW), drawL.y * FLAG(gID.y, BIT_SHALLOW));
     haveSteepLine *= 1.0 - tone * steepN;
     haveShallowLine *= 1.0 - tone * shallowN;
   }
@@ -858,25 +857,16 @@ void main()
   {
     if (anyCut(blendResult))
     {
-      vec3 B = haveCardPix ? cBpix : toYCbCr(P( 0., -1.));
-      vec3 D = haveCardPix ? cDpix : toYCbCr(P(-1.,  0.));
-      vec3 E = haveE ? cachedE : toYCbCr(P(0., 0.));
-      vec3 F = haveCardPix ? cFpix : toYCbCr(P( 1.,  0.));
-      vec3 H = haveCardPix ? cHpix : toYCbCr(P( 0.,  1.));
-      cBpix = B; cDpix = D; cFpix = F; cHpix = H;
-      haveCardPix = true;
-      cachedE = E;
-      haveE = true;
+      ensureCardPix();
+      ensureE();
 
-      vec3 A = cachedA, C = cachedC, G = cachedG, I = cachedI;
-      vec4 cA = vec4(0.0), cC = vec4(0.0), cG = vec4(0.0), cI = vec4(0.0);
-      bool haveDiagCut = false, haveSqrt = false;
+      bool haveSqrt = false;
       vec4 dE1_raw = vec4(0.0), dLO_raw = vec4(0.0);
 
-      dE1Sq = vec4(distSqY(E, B), distSqY(E, D), distSqY(E, F), distSqY(E, H));
-      dLOSq = vec4(distSqY(D, B), distSqY(B, F), distSqY(F, H), distSqY(H, D));
+      dE1Sq = vec4(distSqY(gCE, gCB), distSqY(gCE, gCD), distSqY(gCE, gCF), distSqY(gCE, gCH));
+      dLOSq = vec4(distSqY(gCD, gCB), distSqY(gCB, gCF), distSqY(gCF, gCH), distSqY(gCH, gCD));
       vec4 sECard = vec4(lessThan(dE1Sq, vec4(SQ255(XBRZ_SAME))));
-      vec4 cB = p0CutNoWeak(iB), cD = p0CutNoWeak(iD), cF = p0CutNoWeak(iF), cH = p0CutNoWeak(iH);
+      vec4 cB = p0CutNoWeak(gIB), cD = p0CutNoWeak(gID), cF = p0CutNoWeak(gIF), cH = p0CutNoWeak(gIH);
 
       // Exact 0-fetch gate: skip the 12 outer-ring fetches (luu..rdd) and rules 17/19/20/21/37/29
       // whenever none of those rules can fire (clean smooth edges with dLO < 24 and no special flags).
@@ -884,7 +874,7 @@ void main()
       vec4 cutInit = isCut(blendResult);
       vec4 sh = haveShallowLine, st = haveSteepLine;
       vec4 on17 = cutInit * line * abs(sh - st) * vec4(equal(sec, st));
-      vec4 oSh17 = vec4(iB.z, iF.w, iH.x, iD.y), oSt17 = vec4(iD.z, iB.w, iF.x, iH.y);
+      vec4 oSh17 = vec4(gIB.z, gIF.w, gIH.x, gID.y), oSt17 = vec4(gID.z, gIB.w, gIF.x, gIH.y);
       vec4 hit17 = vec4(0.0);
       if (any(greaterThan(on17, vec4(0.0))))
       {
@@ -892,27 +882,15 @@ void main()
         hit17 = on17 * p0DrawsLine(o17)
               * mix(FLAG(o17, BIT_STEEP), FLAG(o17, BIT_SHALLOW), sh) * vec4(equal(FLAG(o17, BIT_SEC), sh));
       }
-      float sqB = squareOf(iB), sqD = squareOf(iD), sqF = squareOf(iF), sqH = squareOf(iH);
+      float sqB = squareOf(gIB), sqD = squareOf(gID), sqF = squareOf(gIF), sqH = squareOf(gIH);
       vec4 sq19 = vec4(sec.x > 0.5 ? sqB : sqD, sec.y > 0.5 ? sqF : sqB, sec.z > 0.5 ? sqH : sqF, sec.w > 0.5 ? sqD : sqH);
       bool needRing = any(greaterThan(
         cutInit * (vec4(greaterThanEqual(dLOSq, vec4(SQ255(24.0)))) + sq19) + hit17, vec4(0.0)));
 
       if (needRing)
       {
-        if (!haveDiagInfo)
-        {
-          iA = INFO_AT(-1.0, -1.0); iC = INFO_AT(1.0, -1.0); iG = INFO_AT(-1.0, 1.0); iI = INFO_AT(1.0, 1.0);
-          haveDiagInfo = true;
-        }
-        cA = p0CutNoWeak(iA); cC = p0CutNoWeak(iC); cG = p0CutNoWeak(iG); cI = p0CutNoWeak(iI);
-        haveDiagCut = true;
-        if (!haveDiagPix)
-        {
-          cachedA = toYCbCr(P(-1., -1.)); cachedC = toYCbCr(P(1., -1.));
-          cachedG = toYCbCr(P(-1.,  1.)); cachedI = toYCbCr(P(1.,  1.));
-          haveDiagPix = true;
-        }
-        A = cachedA; C = cachedC; G = cachedG; I = cachedI;
+        ensureDiagCut();
+        ensureDiagPix();
         dE1_raw = sqrt(dE1Sq);
         dLO_raw = sqrt(dLOSq);
         dE4 = dE1_raw * 255.0;
@@ -934,10 +912,10 @@ void main()
           vec4 c21Pre = cutInit * vec4(greaterThan(cand20, vec4(XBRZ_LINE_SIDE)));
           if (any(greaterThan(c21Pre, vec4(0.0))))
           {
-            if ((c21Pre.x > 0.0 && line21Seed(sec.x > 0.5 ? B : D, A, sec.x > 0.5 ? C : G))
-             || (c21Pre.y > 0.0 && line21Seed(sec.y > 0.5 ? F : B, C, sec.y > 0.5 ? I : A))
-             || (c21Pre.z > 0.0 && line21Seed(sec.z > 0.5 ? H : F, I, sec.z > 0.5 ? G : C))
-             || (c21Pre.w > 0.0 && line21Seed(sec.w > 0.5 ? D : H, G, sec.w > 0.5 ? A : I)))
+            if ((c21Pre.x > 0.0 && line21Seed(sec.x > 0.5 ? gCB : gCD, gCA, sec.x > 0.5 ? gCC : gCG))
+             || (c21Pre.y > 0.0 && line21Seed(sec.y > 0.5 ? gCF : gCB, gCC, sec.y > 0.5 ? gCI : gCA))
+             || (c21Pre.z > 0.0 && line21Seed(sec.z > 0.5 ? gCH : gCF, gCI, sec.z > 0.5 ? gCG : gCC))
+             || (c21Pre.w > 0.0 && line21Seed(sec.w > 0.5 ? gCD : gCH, gCG, sec.w > 0.5 ? gCA : gCI)))
               needOuter = true;
           }
         }
@@ -953,17 +931,17 @@ void main()
           if (any(greaterThan(hit17, vec4(0.0))))
           {
             vec4 oDraw = hit17;
-            vec4 cSh = vec4(max(max(float(sameTone(D, ll)), float(sameTone(D, lld))), max(float(sameTone(C, rru)), float(sameTone(C, ruu)))),
-                            max(max(float(sameTone(B, uu)), float(sameTone(B, luu))), max(float(sameTone(I, rdd)), float(sameTone(I, rrd)))),
-                            max(max(float(sameTone(F, rr)), float(sameTone(F, rru))), max(float(sameTone(G, lld)), float(sameTone(G, ldd)))),
-                            max(max(float(sameTone(H, dd)), float(sameTone(H, rdd))), max(float(sameTone(A, luu)), float(sameTone(A, llu)))));
-            vec4 cSt = vec4(max(max(float(sameTone(B, uu)), float(sameTone(B, ruu))), max(float(sameTone(G, ldd)), float(sameTone(G, lld)))),
-                            max(max(float(sameTone(F, rr)), float(sameTone(F, rrd))), max(float(sameTone(A, llu)), float(sameTone(A, luu)))),
-                            max(max(float(sameTone(H, dd)), float(sameTone(H, ldd))), max(float(sameTone(C, ruu)), float(sameTone(C, rru)))),
-                            max(max(float(sameTone(D, ll)), float(sameTone(D, llu))), max(float(sameTone(I, rrd)), float(sameTone(I, rdd)))));
+            vec4 cSh = vec4(max(max(float(sameTone(gCD, ll)), float(sameTone(gCD, lld))), max(float(sameTone(gCC, rru)), float(sameTone(gCC, ruu)))),
+                            max(max(float(sameTone(gCB, uu)), float(sameTone(gCB, luu))), max(float(sameTone(gCI, rdd)), float(sameTone(gCI, rrd)))),
+                            max(max(float(sameTone(gCF, rr)), float(sameTone(gCF, rru))), max(float(sameTone(gCG, lld)), float(sameTone(gCG, ldd)))),
+                            max(max(float(sameTone(gCH, dd)), float(sameTone(gCH, rdd))), max(float(sameTone(gCA, luu)), float(sameTone(gCA, llu)))));
+            vec4 cSt = vec4(max(max(float(sameTone(gCB, uu)), float(sameTone(gCB, ruu))), max(float(sameTone(gCG, ldd)), float(sameTone(gCG, lld)))),
+                            max(max(float(sameTone(gCF, rr)), float(sameTone(gCF, rrd))), max(float(sameTone(gCA, llu)), float(sameTone(gCA, luu)))),
+                            max(max(float(sameTone(gCH, dd)), float(sameTone(gCH, ldd))), max(float(sameTone(gCC, ruu)), float(sameTone(gCC, rru)))),
+                            max(max(float(sameTone(gCD, ll)), float(sameTone(gCD, llu))), max(float(sameTone(gCI, rrd)), float(sameTone(gCI, rdd)))));
             oDraw *= 1.0 - mix(cSt, cSh, sh);
-            vec4 rSh = vec4(sameAsOne(E, rru, lld), sameAsOne(E, rdd, luu), sameAsOne(E, rru, lld), sameAsOne(E, rdd, luu));
-            vec4 rSt = vec4(sameAsOne(E, ruu, ldd), sameAsOne(E, rrd, llu), sameAsOne(E, ruu, ldd), sameAsOne(E, rrd, llu));
+            vec4 rSh = vec4(sameAsOne(gCE, rru, lld), sameAsOne(gCE, rdd, luu), sameAsOne(gCE, rru, lld), sameAsOne(gCE, rdd, luu));
+            vec4 rSt = vec4(sameAsOne(gCE, ruu, ldd), sameAsOne(gCE, rrd, llu), sameAsOne(gCE, ruu, ldd), sameAsOne(gCE, rrd, llu));
             oDraw *= 1.0 - mix(rSt, rSh, sh);
             vec4 dLE = dE1_raw.yxzw;
             vec4 dOE = dE1_raw.xzwy;
@@ -975,16 +953,16 @@ void main()
               vec4 a2 = dE1Sq.yxzw, b2 = dE1Sq.xzwy;
               vec4 offRamp17 = 1.0 - geomRamp4(a2, b2, dLOSq, 0.35, 20.0);
               vec4 iso17 = vec4(
-                sec.x > 0.5 ? isoSqOf5(B, min(dE1Sq.x, min(dLOSq.x, dLOSq.y)), luu, uu, ruu, A, C)
-                            : isoSqOf5(D, min(dE1Sq.y, min(dLOSq.x, dLOSq.w)), llu, A, ll, lld, G),
-                sec.y > 0.5 ? isoSqOf5(F, min(dE1Sq.z, min(dLOSq.y, dLOSq.z)), C, rru, rr, I, rrd)
-                            : isoSqOf5(B, min(dE1Sq.x, min(dLOSq.x, dLOSq.y)), luu, uu, ruu, A, C),
-                sec.z > 0.5 ? isoSqOf5(H, min(dE1Sq.w, min(dLOSq.z, dLOSq.w)), G, I, ldd, dd, rdd)
-                            : isoSqOf5(F, min(dE1Sq.z, min(dLOSq.y, dLOSq.z)), C, rru, rr, I, rrd),
-                sec.w > 0.5 ? isoSqOf5(D, min(dE1Sq.y, min(dLOSq.x, dLOSq.w)), llu, A, ll, lld, G)
-                            : isoSqOf5(H, min(dE1Sq.w, min(dLOSq.z, dLOSq.w)), G, I, ldd, dd, rdd));
-              vec4 lumP17 = vec4(sec.x > 0.5 ? B.x : D.x, sec.y > 0.5 ? F.x : B.x,
-                                 sec.z > 0.5 ? H.x : F.x, sec.w > 0.5 ? D.x : H.x);
+                sec.x > 0.5 ? isoSqOf5(gCB, min(dE1Sq.x, min(dLOSq.x, dLOSq.y)), luu, uu, ruu, gCA, gCC)
+                            : isoSqOf5(gCD, min(dE1Sq.y, min(dLOSq.x, dLOSq.w)), llu, gCA, ll, lld, gCG),
+                sec.y > 0.5 ? isoSqOf5(gCF, min(dE1Sq.z, min(dLOSq.y, dLOSq.z)), gCC, rru, rr, gCI, rrd)
+                            : isoSqOf5(gCB, min(dE1Sq.x, min(dLOSq.x, dLOSq.y)), luu, uu, ruu, gCA, gCC),
+                sec.z > 0.5 ? isoSqOf5(gCH, min(dE1Sq.w, min(dLOSq.z, dLOSq.w)), gCG, gCI, ldd, dd, rdd)
+                            : isoSqOf5(gCF, min(dE1Sq.z, min(dLOSq.y, dLOSq.z)), gCC, rru, rr, gCI, rrd),
+                sec.w > 0.5 ? isoSqOf5(gCD, min(dE1Sq.y, min(dLOSq.x, dLOSq.w)), llu, gCA, ll, lld, gCG)
+                            : isoSqOf5(gCH, min(dE1Sq.w, min(dLOSq.z, dLOSq.w)), gCG, gCI, ldd, dd, rdd));
+              vec4 lumP17 = vec4(sec.x > 0.5 ? gCB.x : gCD.x, sec.y > 0.5 ? gCF.x : gCB.x,
+                                 sec.z > 0.5 ? gCH.x : gCF.x, sec.w > 0.5 ? gCD.x : gCH.x);
               notRamp17 = max(notRamp17, vec4(greaterThanEqual(iso17, vec4(SQ255(XBRZ_ISO))))
                                        * offRamp17
                                        * vec4(greaterThanEqual(lumP17, vec4(0.18)))
@@ -1001,10 +979,10 @@ void main()
             if (any(greaterThan(need19, vec4(0.0))))
             {
               float isoB = 0.0, isoD = 0.0, isoF = 0.0, isoH = 0.0;
-              if (need19.x + need19.y > 0.0) isoB = isoSqOf5(B, min(dE1Sq.x, min(dLOSq.x, dLOSq.y)), luu, uu, ruu, A, C);
-              if (need19.x + need19.w > 0.0) isoD = isoSqOf5(D, min(dE1Sq.y, min(dLOSq.x, dLOSq.w)), llu, A, ll, lld, G);
-              if (need19.y + need19.z > 0.0) isoF = isoSqOf5(F, min(dE1Sq.z, min(dLOSq.y, dLOSq.z)), C, rru, rr, I, rrd);
-              if (need19.z + need19.w > 0.0) isoH = isoSqOf5(H, min(dE1Sq.w, min(dLOSq.z, dLOSq.w)), G, I, ldd, dd, rdd);
+              if (need19.x + need19.y > 0.0) isoB = isoSqOf5(gCB, min(dE1Sq.x, min(dLOSq.x, dLOSq.y)), luu, uu, ruu, gCA, gCC);
+              if (need19.x + need19.w > 0.0) isoD = isoSqOf5(gCD, min(dE1Sq.y, min(dLOSq.x, dLOSq.w)), llu, gCA, ll, lld, gCG);
+              if (need19.y + need19.z > 0.0) isoF = isoSqOf5(gCF, min(dE1Sq.z, min(dLOSq.y, dLOSq.z)), gCC, rru, rr, gCI, rrd);
+              if (need19.z + need19.w > 0.0) isoH = isoSqOf5(gCH, min(dE1Sq.w, min(dLOSq.z, dLOSq.w)), gCG, gCI, ldd, dd, rdd);
               vec4 near19 = vec4(sec.x > 0.5 ? isoB : isoD, sec.y > 0.5 ? isoF : isoB, sec.z > 0.5 ? isoH : isoF, sec.w > 0.5 ? isoD : isoH);
               vec4 otherNear19 = vec4(sec.x > 0.5 ? isoD : isoB, sec.y > 0.5 ? isoB : isoF, sec.z > 0.5 ? isoF : isoH, sec.w > 0.5 ? isoH : isoD);
               vec4 dEP19 = mix(dE4.yxzw, dE4.xzwy, sec), dEQ19 = mix(dE4.xzwy, dE4.yxzw, sec);
@@ -1014,19 +992,19 @@ void main()
               vec4 otherIso = vec4(greaterThanEqual(otherNear19, vec4(SQ255(XBRZ_ISO)))) * sqOther19
                             * vec4(greaterThanEqual(cand20, vec4(XBRZ_ISO_FAR)));
               vec4 blockP = vec4(
-                sec.x > 0.5 ? (sameF(B, uu) * sameF(B, A)) : (sameF(D, ll) * sameF(D, A)),
-                sec.y > 0.5 ? (sameF(F, rr) * sameF(F, C)) : (sameF(B, uu) * sameF(B, C)),
-                sec.z > 0.5 ? (sameF(H, dd) * sameF(H, I)) : (sameF(F, rr) * sameF(F, I)),
-                sec.w > 0.5 ? (sameF(D, ll) * sameF(D, G)) : (sameF(H, dd) * sameF(H, G)));
+                sec.x > 0.5 ? (sameF(gCB, uu) * sameF(gCB, gCA)) : (sameF(gCD, ll) * sameF(gCD, gCA)),
+                sec.y > 0.5 ? (sameF(gCF, rr) * sameF(gCF, gCC)) : (sameF(gCB, uu) * sameF(gCB, gCC)),
+                sec.z > 0.5 ? (sameF(gCH, dd) * sameF(gCH, gCI)) : (sameF(gCF, rr) * sameF(gCF, gCI)),
+                sec.w > 0.5 ? (sameF(gCD, ll) * sameF(gCD, gCG)) : (sameF(gCH, dd) * sameF(gCH, gCG)));
               otherIso *= max(blockP, vec4(
-                sec.x > 0.5 ? (sameF(B, C) * (1.0 - sameF(B, A))) : (sameF(D, G) * (1.0 - sameF(D, A))),
-                sec.y > 0.5 ? (sameF(F, I) * (1.0 - sameF(F, C))) : (sameF(B, A) * (1.0 - sameF(B, C))),
-                sec.z > 0.5 ? (sameF(H, G) * (1.0 - sameF(H, I))) : (sameF(F, C) * (1.0 - sameF(F, I))),
-                sec.w > 0.5 ? (sameF(D, A) * (1.0 - sameF(D, G))) : (sameF(H, I) * (1.0 - sameF(H, G)))));
+                sec.x > 0.5 ? (sameF(gCB, gCC) * (1.0 - sameF(gCB, gCA))) : (sameF(gCD, gCG) * (1.0 - sameF(gCD, gCA))),
+                sec.y > 0.5 ? (sameF(gCF, gCI) * (1.0 - sameF(gCF, gCC))) : (sameF(gCB, gCA) * (1.0 - sameF(gCB, gCC))),
+                sec.z > 0.5 ? (sameF(gCH, gCG) * (1.0 - sameF(gCH, gCI))) : (sameF(gCF, gCC) * (1.0 - sameF(gCF, gCI))),
+                sec.w > 0.5 ? (sameF(gCD, gCA) * (1.0 - sameF(gCD, gCG))) : (sameF(gCH, gCI) * (1.0 - sameF(gCH, gCG)))));
               vec4 lone = vec4(greaterThanEqual(near19, vec4(SQ255(XBRZ_SAME)))) * (1.0 - line)
                         * vec4(greaterThanEqual(cand20, vec4(XBRZ_ISO_FAR)))
-                        * vec4(greaterThanEqual(vec4(min(distSqY(A, B), distSqY(A, D)), min(distSqY(C, F), distSqY(C, B)),
-                                                     min(distSqY(I, H), distSqY(I, F)), min(distSqY(G, D), distSqY(G, H))), vec4(SQ255(XBRZ_SAME))));
+                        * vec4(greaterThanEqual(vec4(min(distSqY(gCA, gCB), distSqY(gCA, gCD)), min(distSqY(gCC, gCF), distSqY(gCC, gCB)),
+                                                     min(distSqY(gCI, gCH), distSqY(gCI, gCF)), min(distSqY(gCG, gCD), distSqY(gCG, gCH))), vec4(SQ255(XBRZ_SAME))));
               blendResult *= 1.0 - max(max(iso, otherIso), lone);
             }
           }
@@ -1038,9 +1016,9 @@ void main()
             vec4 gate20 = curCut20 * gate20Pre;
             if (any(greaterThan(gate20, vec4(0.0))))
             {
-              vec4 nbASq = vec4(distSqY(D, A), distSqY(B, C), distSqY(F, I), distSqY(H, G));
-              vec4 nbBSq = vec4(distSqY(B, A), distSqY(F, C), distSqY(H, I), distSqY(D, G));
-              vec4 dgESq = vec4(distSqY(E, A), distSqY(E, C), distSqY(E, I), distSqY(E, G));
+              vec4 nbASq = vec4(distSqY(gCD, gCA), distSqY(gCB, gCC), distSqY(gCF, gCI), distSqY(gCH, gCG));
+              vec4 nbBSq = vec4(distSqY(gCB, gCA), distSqY(gCF, gCC), distSqY(gCH, gCI), distSqY(gCD, gCG));
+              vec4 dgESq = vec4(distSqY(gCE, gCA), distSqY(gCE, gCC), distSqY(gCE, gCI), distSqY(gCE, gCG));
               vec4 sNbA = vec4(lessThan(nbASq, vec4(SQ255(XBRZ_SAME))));
               vec4 sNbB = vec4(lessThan(nbBSq, vec4(SQ255(XBRZ_SAME))));
               vec4 d4_20 = gate20 * vec4(greaterThan(min(min(nbASq, nbBSq), dgESq), vec4(SQ255(XBRZ_JUNCTION))));
@@ -1050,8 +1028,8 @@ void main()
                 float sDll = 0.0, sBuu = 0.0, sFrr = 0.0, sHdd = 0.0;
                 if (doD4_20)
                 {
-                  sDll = sameF(D, ll); sBuu = sameF(B, uu); sFrr = sameF(F, rr); sHdd = sameF(H, dd);
-                  blkC20 = vec4(sameF(A, llu) * sameF(A, luu), sameF(C, ruu) * sameF(C, rru), sameF(I, rrd) * sameF(I, rdd), sameF(G, ldd) * sameF(G, lld));
+                  sDll = sameF(gCD, ll); sBuu = sameF(gCB, uu); sFrr = sameF(gCF, rr); sHdd = sameF(gCH, dd);
+                  blkC20 = vec4(sameF(gCA, llu) * sameF(gCA, luu), sameF(gCC, ruu) * sameF(gCC, rru), sameF(gCI, rrd) * sameF(gCI, rdd), sameF(gCG, ldd) * sameF(gCG, lld));
                   blk1_20 = sNbB.wxyz * vec4(sDll, sBuu, sFrr, sHdd);
                   blk2_20 = sNbA.yzwx * vec4(sBuu, sFrr, sHdd, sDll);
                   vOrtho = vec4(sBuu * sECard.w, sFrr * sECard.y, sHdd * sECard.x, sDll * sECard.z);
@@ -1066,21 +1044,21 @@ void main()
                   vec4 mono20 = vec4(lessThan(abs(diff20), maxS20));
                   vec4 perpSq20 = max(vec4(0.0), 0.5 * (aS20 + bS20) - 0.25 * maxS20 - 0.25 * diff20 * (diff20 / max(maxS20, vec4(SAFE_EPS))));
                   vec4 ramp20 = mono20 * vec4(lessThanEqual(perpSq20, min(vec4(SQ255(16.0)), (0.16 * 0.16) * maxS20)));
-                  vec4 cr20 = max(vec4(junctionNear(B, lld), junctionNear(F, luu), junctionNear(H, rru), junctionNear(D, rdd)),
-                                  vec4(junctionNear(D, ruu), junctionNear(B, rrd), junctionNear(F, ldd), junctionNear(H, llu)));
-                  vec4 lu20 = vec4(D.x, B.x, F.x, H.x);
-                  vec4 lmin20 = min(min(lu20, lu20.yzwx), vec4(E.x));
-                  vec4 ext1 = vec4(junctionNear(D, lld), junctionNear(B, luu), junctionNear(F, rru), junctionNear(H, rdd));
-                  vec4 ext2 = vec4(junctionNear(B, ruu), junctionNear(F, rrd), junctionNear(H, ldd), junctionNear(D, llu));
+                  vec4 cr20 = max(vec4(junctionNear(gCB, lld), junctionNear(gCF, luu), junctionNear(gCH, rru), junctionNear(gCD, rdd)),
+                                  vec4(junctionNear(gCD, ruu), junctionNear(gCB, rrd), junctionNear(gCF, ldd), junctionNear(gCH, llu)));
+                  vec4 lu20 = vec4(gCD.x, gCB.x, gCF.x, gCH.x);
+                  vec4 lmin20 = min(min(lu20, lu20.yzwx), vec4(gCE.x));
+                  vec4 ext1 = vec4(junctionNear(gCD, lld), junctionNear(gCB, luu), junctionNear(gCF, rru), junctionNear(gCH, rdd));
+                  vec4 ext2 = vec4(junctionNear(gCB, ruu), junctionNear(gCF, rrd), junctionNear(gCH, ldd), junctionNear(gCD, llu));
                   vec4 sDgE = vec4(lessThan(dgESq, vec4(SQ255(XBRZ_SAME))));
                   vec4 orthoBlock = vec4(0.0);
                   if (doD4_20)
                   {
                     vec4 cross20 = vec4(0.0);
-                    if (E.x <= XBRZ_DARK)
+                    if (gCE.x <= XBRZ_DARK)
                     {
                       cross20 = d4_20 * vec4(greaterThan(min(dE1, dE2), vec4(XBRZ_JUNCTION)))
-                              * vec4(lessThan(vec4(E.x), min(lu20, lu20.yzwx))) * line;
+                              * vec4(lessThan(vec4(gCE.x), min(lu20, lu20.yzwx))) * line;
                       float loD = 1.0 - max(sNbA.x, max(sNbB.w, sDll)), loB = 1.0 - max(sNbB.x, max(sNbA.y, sBuu));
                       float loF = 1.0 - max(sNbB.y, max(sNbA.z, sFrr)), loH = 1.0 - max(sNbA.w, max(sNbB.z, sHdd));
                       cross20 *= vec4(mix(loD, loB, sec.x), mix(loB, loF, sec.y), mix(loF, loH, sec.z), mix(loH, loD, sec.w));
@@ -1093,23 +1071,23 @@ void main()
                   }
                   vec4 jnDgE = vec4(lessThan(dgESq, vec4(SQ255(XBRZ_JUNC_NEAR))));
                   float eAcross = max(jnDgE.w, jnDgE.y), eAlong = max(jnDgE.x, jnDgE.z);
-                  bool grayE = dot(E.yz, E.yz) < SQ255(XBRZ_JUNC_GRAY);
-                  float sC = grayE && chromaSqY(E, C) < SQ255(XBRZ_JUNC_HUE) ? dgESq.y : 4.0, sG = grayE && chromaSqY(E, G) < SQ255(XBRZ_JUNC_HUE) ? dgESq.w : 4.0;
-                  float sA = grayE && chromaSqY(E, A) < SQ255(XBRZ_JUNC_HUE) ? dgESq.x : 4.0, sI = grayE && chromaSqY(E, I) < SQ255(XBRZ_JUNC_HUE) ? dgESq.z : 4.0;
+                  bool grayE = dot(gCE.yz, gCE.yz) < SQ255(XBRZ_JUNC_GRAY);
+                  float sC = grayE && chromaSqY(gCE, gCC) < SQ255(XBRZ_JUNC_HUE) ? dgESq.y : 4.0, sG = grayE && chromaSqY(gCE, gCG) < SQ255(XBRZ_JUNC_HUE) ? dgESq.w : 4.0;
+                  float sA = grayE && chromaSqY(gCE, gCA) < SQ255(XBRZ_JUNC_HUE) ? dgESq.x : 4.0, sI = grayE && chromaSqY(gCE, gCI) < SQ255(XBRZ_JUNC_HUE) ? dgESq.z : 4.0;
                   vec4 shadeLimSq = (XBRZ_JUNC_SHADE * XBRZ_JUNC_SHADE) * min(sE1_20, sE2_20);
                   vec4 extE = max(vec4(eAcross, eAlong, eAcross, eAlong), vec4(lessThan(vec4(min(sC, sG), min(sA, sI), min(sC, sG), min(sA, sI)), shadeLimSq)));
-                  vec4 sSt20 = vec4(sameF(B, G), sameF(F, A), sameF(H, C), sameF(D, I));
-                  vec4 sSh20 = vec4(sameF(D, C), sameF(B, I), sameF(F, G), sameF(H, A));
+                  vec4 sSt20 = vec4(sameF(gCB, gCG), sameF(gCF, gCA), sameF(gCH, gCC), sameF(gCD, gCI));
+                  vec4 sSh20 = vec4(sameF(gCD, gCC), sameF(gCB, gCI), sameF(gCF, gCG), sameF(gCH, gCA));
                   vec4 stPaint20 = haveSteepLine * (1.0 - haveShallowLine) * line * sec * sSt20;
                   vec4 shPaint20 = haveShallowLine * (1.0 - haveSteepLine) * line * (1.0 - sec) * sSh20;
                   vec4 hiE21 = vec4(greaterThanEqual(min(dE1, dE2), vec4(XBRZ_STRAIGHT)));
-                  vec4 extE21St = stPaint20 * hiE21 * vec4(sECard.w * sameF(E, ldd), sECard.y * sameF(E, llu), sECard.x * sameF(E, ruu), sECard.z * sameF(E, rrd));
-                  vec4 extE21Sh = shPaint20 * hiE21 * vec4(sECard.z * sameF(E, rru), sECard.w * sameF(E, rdd), sECard.y * sameF(E, lld), sECard.x * sameF(E, luu));
-                  vec4 run21St = stPaint20 * p0DrawsLine(vec4(iB.z, iF.w, iH.x, iD.y)) * (1.0 - orthoBlock);
-                  vec4 run21Sh = shPaint20 * p0DrawsLine(vec4(iD.z, iB.w, iF.x, iH.y)) * (1.0 - orthoBlock);
+                  vec4 extE21St = stPaint20 * hiE21 * vec4(sECard.w * sameF(gCE, ldd), sECard.y * sameF(gCE, llu), sECard.x * sameF(gCE, ruu), sECard.z * sameF(gCE, rrd));
+                  vec4 extE21Sh = shPaint20 * hiE21 * vec4(sECard.z * sameF(gCE, rru), sECard.w * sameF(gCE, rdd), sECard.y * sameF(gCE, lld), sECard.x * sameF(gCE, luu));
+                  vec4 run21St = stPaint20 * p0DrawsLine(vec4(gIB.z, gIF.w, gIH.x, gID.y)) * (1.0 - orthoBlock);
+                  vec4 run21Sh = shPaint20 * p0DrawsLine(vec4(gID.z, gIB.w, gIF.x, gIH.y)) * (1.0 - orthoBlock);
                   extE = max(extE, max(max(extE21St, extE21Sh), max(run21St, run21Sh)));
-                  vec4 chr20Sq = vec4(chromaSqY(B, D), chromaSqY(B, F), chromaSqY(F, H), chromaSqY(D, H));
-                  float gB20 = dot(B.yz, B.yz), gD20 = dot(D.yz, D.yz), gF20 = dot(F.yz, F.yz), gH20 = dot(H.yz, H.yz);
+                  vec4 chr20Sq = vec4(chromaSqY(gCB, gCD), chromaSqY(gCB, gCF), chromaSqY(gCF, gCH), chromaSqY(gCD, gCH));
+                  float gB20 = dot(gCB.yz, gCB.yz), gD20 = dot(gCD.yz, gCD.yz), gF20 = dot(gCF.yz, gCF.yz), gH20 = dot(gCH.yz, gCH.yz);
                   vec4 gray20 = vec4(lessThan(vec4(max(gB20, gD20), max(gB20, gF20), max(gF20, gH20), max(gD20, gH20)), vec4(SQ255(XBRZ_JUNC_GRAY))));
                   vec4 on20 = gate20
                             * (1.0 - vec4(lessThan(cand20, XBRZ_JUNC_SHADE * min(dE1, dE2))) * vec4(lessThan(chr20Sq, vec4(SQ255(XBRZ_JUNC_HUE)))) * gray20)
@@ -1117,15 +1095,15 @@ void main()
                             * (1.0 - ext1) * (1.0 - ext2) * (1.0 - extE);
                   if (any(greaterThan(on20, vec4(0.0))))
                   {
-                    vec4 acA = p0ActiveCut(iA), acC = p0ActiveCut(iC), acG = p0ActiveCut(iG), acI = p0ActiveCut(iI);
+                    vec4 acA = p0ActiveCut(gIA), acC = p0ActiveCut(gIC), acG = p0ActiveCut(gIG), acI = p0ActiveCut(gII);
                     vec4 tipH = vec4(sNbB.x * cB.z * acA.w, sNbA.y * cB.w * acC.z, sNbB.z * cH.x * acI.y, sNbA.w * cH.y * acG.x);
                     vec4 tipV = vec4(sNbA.x * cD.z * acA.y, sNbB.y * cF.w * acC.x, sNbA.z * cF.x * acI.w, sNbB.w * cD.y * acG.z);
                     on20 *= 1.0 - mix(tipV, tipH, vec4(1.0 - sec.x, sec.y, 1.0 - sec.z, sec.w));
                     vec4 half20 = max(mix(vec4(cD.z, cB.w, cF.x, cH.y), vec4(cB.z, cF.w, cH.x, cD.y), sec),
-                                      max(p0DrawsLine(vec4(iD.z, iB.w, iF.x, iH.y)), p0DrawsLine(vec4(iB.z, iF.w, iH.x, iD.y))));
-                    vec4 w20 = mix(vec4(iG.z, iA.w, iC.x, iI.y), vec4(iC.z, iI.w, iG.x, iA.y), haveShallowLine);
-                    vec4 w20Tie = mix(vec4(sameF(H, ldd), sameF(D, llu), sameF(B, ruu), sameF(F, rrd)),
-                                      vec4(sameF(F, rru), sameF(H, rdd), sameF(D, lld), sameF(B, luu)), haveShallowLine);
+                                      max(p0DrawsLine(vec4(gID.z, gIB.w, gIF.x, gIH.y)), p0DrawsLine(vec4(gIB.z, gIF.w, gIH.x, gID.y))));
+                    vec4 w20 = mix(vec4(gIG.z, gIA.w, gIC.x, gII.y), vec4(gIC.z, gII.w, gIG.x, gIA.y), haveShallowLine);
+                    vec4 w20Tie = mix(vec4(sameF(gCH, ldd), sameF(gCD, llu), sameF(gCB, ruu), sameF(gCF, rrd)),
+                                      vec4(sameF(gCF, rru), sameF(gCH, rdd), sameF(gCD, lld), sameF(gCB, luu)), haveShallowLine);
                     vec4 far20 = line * abs(haveShallowLine - haveSteepLine) * mix(sECard.wyxz, sECard.zwyx, haveShallowLine)
                                * p0DrawsLine(w20)
                                * max(vec4(equal(FLAG(w20, BIT_SEC), haveShallowLine)), w20Tie)
@@ -1134,12 +1112,12 @@ void main()
                                * (1.0 - orthoBlock);
                     on20 *= 1.0 - max(half20, far20) * vec4(lessThan(cand20, 0.5 * min(dE1, dE2)));
                     vec4 fetch20 = on20 * (1.0 - orthoBlock);
-                    vec4 m2 = (fetch20.y * cA.y * (1.0 - cI.y) + fetch20.w * cA.w * (1.0 - cI.w) > 0.0) ? p0CutNoWeak(INFO_AT(-2.0, -2.0)) : vec4(0.0);
-                    vec4 p2 = (fetch20.y * cI.y * (1.0 - cA.y) + fetch20.w * cI.w * (1.0 - cA.w) > 0.0) ? p0CutNoWeak(INFO_AT( 2.0,  2.0)) : vec4(0.0);
-                    vec4 u2 = (fetch20.x * cC.x * (1.0 - cG.x) + fetch20.z * cC.z * (1.0 - cG.z) > 0.0) ? p0CutNoWeak(INFO_AT( 2.0, -2.0)) : vec4(0.0);
-                    vec4 d2 = (fetch20.x * cG.x * (1.0 - cC.x) + fetch20.z * cG.z * (1.0 - cC.z) > 0.0) ? p0CutNoWeak(INFO_AT(-2.0,  2.0)) : vec4(0.0);
-                    vec4 runA = vec4(cC.x + cC.x * u2.x, cA.y + cA.y * m2.y, cC.z + cC.z * u2.z, cA.w + cA.w * m2.w);
-                    vec4 runB = vec4(cG.x + cG.x * d2.x, cI.y + cI.y * p2.y, cG.z + cG.z * d2.z, cI.w + cI.w * p2.w);
+                    vec4 m2 = (fetch20.y * gCutA.y * (1.0 - gCutI.y) + fetch20.w * gCutA.w * (1.0 - gCutI.w) > 0.0) ? p0CutNoWeak(INFO_AT(-2.0, -2.0)) : vec4(0.0);
+                    vec4 p2 = (fetch20.y * gCutI.y * (1.0 - gCutA.y) + fetch20.w * gCutI.w * (1.0 - gCutA.w) > 0.0) ? p0CutNoWeak(INFO_AT( 2.0,  2.0)) : vec4(0.0);
+                    vec4 u2 = (fetch20.x * gCutC.x * (1.0 - gCutG.x) + fetch20.z * gCutC.z * (1.0 - gCutG.z) > 0.0) ? p0CutNoWeak(INFO_AT( 2.0, -2.0)) : vec4(0.0);
+                    vec4 d2 = (fetch20.x * gCutG.x * (1.0 - gCutC.x) + fetch20.z * gCutG.z * (1.0 - gCutC.z) > 0.0) ? p0CutNoWeak(INFO_AT(-2.0,  2.0)) : vec4(0.0);
+                    vec4 runA = vec4(gCutC.x + gCutC.x * u2.x, gCutA.y + gCutA.y * m2.y, gCutC.z + gCutC.z * u2.z, gCutA.w + gCutA.w * m2.w);
+                    vec4 runB = vec4(gCutG.x + gCutG.x * d2.x, gCutI.y + gCutI.y * p2.y, gCutG.z + gCutG.z * d2.z, gCutI.w + gCutI.w * p2.w);
                     on20 *= max(vec4(lessThan(1.0 + runA + runB, vec4(3.0))), orthoBlock);
                     vec4 maxE20 = max(dE1, dE2);
                     vec4 wide20 = mono20 * max(vec4(lessThanEqual(perpSq20, min(vec4(SQ255(22.0)), (0.22 * 0.22) * maxS20))),
@@ -1150,16 +1128,16 @@ void main()
                     on20 *= 1.0 - keep20 * wide20 * (1.0 - orthoBlock);
                     if (any(greaterThan(on20, vec4(0.0))))
                     {
-                      vec4 frame20 = vec4(sNbA.y * sameF(B, rru) * sNbB.w * sameF(D, ldd) * cA.z * max(sameF(A, uu), sameF(A, ll)),
-                                          sNbB.x * sameF(B, llu) * sNbA.z * sameF(F, rdd) * cC.w * max(sameF(C, uu), sameF(C, rr)),
-                                          sNbB.y * sameF(F, ruu) * sNbA.w * sameF(H, lld) * cI.x * max(sameF(I, rr), sameF(I, dd)),
-                                          sNbA.x * sameF(D, luu) * sNbB.z * sameF(H, rrd) * cG.y * max(sameF(G, ll), sameF(G, dd)))
+                      vec4 frame20 = vec4(sNbA.y * sameF(gCB, rru) * sNbB.w * sameF(gCD, ldd) * gCutA.z * max(sameF(gCA, uu), sameF(gCA, ll)),
+                                          sNbB.x * sameF(gCB, llu) * sNbA.z * sameF(gCF, rdd) * gCutC.w * max(sameF(gCC, uu), sameF(gCC, rr)),
+                                          sNbB.y * sameF(gCF, ruu) * sNbA.w * sameF(gCH, lld) * gCutI.x * max(sameF(gCI, rr), sameF(gCI, dd)),
+                                          sNbA.x * sameF(gCD, luu) * sNbB.z * sameF(gCH, rrd) * gCutG.y * max(sameF(gCG, ll), sameF(gCG, dd)))
                                    * (1.0 - sDgE);
                       on20 *= 1.0 - frame20;
                       if (any(greaterThan(on20, vec4(0.0))))
                       {
-                        float aaV = aa20(B, H, uu, dd, dE1_raw.x, dE1_raw.w);
-                        float aaH = aa20(D, F, ll, rr, dE1_raw.y, dE1_raw.z);
+                        float aaV = aa20(gCB, gCH, uu, dd, dE1_raw.x, dE1_raw.w);
+                        float aaH = aa20(gCD, gCF, ll, rr, dE1_raw.y, dE1_raw.z);
                         vec4 aa = vec4(mix(aaH, aaV, sec.x), mix(aaV, aaH, sec.y), mix(aaH, aaV, sec.z), mix(aaV, aaH, sec.w));
                         vec4 c20 = isCut(blendResult);
                         vec4 tip1 = sDgE.zwxy * (1.0 - sDgE) * vec4(c20.y * c20.w, c20.x * c20.z, c20.y * c20.w, c20.x * c20.z);
@@ -1177,23 +1155,23 @@ void main()
           vec4 cand21 = isCut(blendResult) * vec4(greaterThan(cand20, vec4(XBRZ_LINE_SIDE)));
           if (any(greaterThan(cand21, vec4(0.0))))
           {
-            if (cand21.x > 0.0 && !line21Seed(sec.x > 0.5 ? B : D, A, sec.x > 0.5 ? C : G)) cand21.x = 0.0;
-            if (cand21.y > 0.0 && !line21Seed(sec.y > 0.5 ? F : B, C, sec.y > 0.5 ? I : A)) cand21.y = 0.0;
-            if (cand21.z > 0.0 && !line21Seed(sec.z > 0.5 ? H : F, I, sec.z > 0.5 ? G : C)) cand21.z = 0.0;
-            if (cand21.w > 0.0 && !line21Seed(sec.w > 0.5 ? D : H, G, sec.w > 0.5 ? A : I)) cand21.w = 0.0;
+            if (cand21.x > 0.0 && !line21Seed(sec.x > 0.5 ? gCB : gCD, gCA, sec.x > 0.5 ? gCC : gCG)) cand21.x = 0.0;
+            if (cand21.y > 0.0 && !line21Seed(sec.y > 0.5 ? gCF : gCB, gCC, sec.y > 0.5 ? gCI : gCA)) cand21.y = 0.0;
+            if (cand21.z > 0.0 && !line21Seed(sec.z > 0.5 ? gCH : gCF, gCI, sec.z > 0.5 ? gCG : gCC)) cand21.z = 0.0;
+            if (cand21.w > 0.0 && !line21Seed(sec.w > 0.5 ? gCD : gCH, gCG, sec.w > 0.5 ? gCA : gCI)) cand21.w = 0.0;
             if (any(greaterThan(cand21, vec4(0.0))))
             {
               vec4 line21 = vec4(0.0), on21 = vec4(0.0);
-              vec4 partSh = vec4(max(cD.z, cC.z), max(cF.w, cA.w), max(cF.x, cG.x), max(cD.y, cI.y));
-              vec4 partSt = vec4(max(cB.z, cG.z), max(cB.w, cI.w), max(cH.x, cC.x), max(cH.y, cA.y));
+              vec4 partSh = vec4(max(cD.z, gCutC.z), max(cF.w, gCutA.w), max(cF.x, gCutG.x), max(cD.y, gCutI.y));
+              vec4 partSt = vec4(max(cB.z, gCutG.z), max(cB.w, gCutI.w), max(cH.x, gCutC.x), max(cH.y, gCutA.y));
               vec4 shOn = line * vec4(haveShallowLine.x, haveSteepLine.y, haveShallowLine.z, haveSteepLine.w);
               vec4 stOn = line * vec4(haveSteepLine.x, haveShallowLine.y, haveSteepLine.z, haveShallowLine.w);
               vec4 part21 = max(partSh * (1.0 - stOn * (1.0 - shOn)), partSt * (1.0 - shOn * (1.0 - stOn)));
-              vec4 run21 = max(part21, vec4(max(cC.x, cG.x), max(cA.y, cI.y), max(cC.z, cG.z), max(cA.w, cI.w)));
-              if (cand21.x > 0.0) { vec2 t = straight21(ROLES_0(sec.x), E, run21.x, dLOSq.x, sec.x > 0.5 ? dE1Sq.x : dE1Sq.y, sec.x > 0.5 ? dE1Sq.y : dE1Sq.x); line21.x = t.x; on21.x = t.y; }
-              if (cand21.y > 0.0) { vec2 t = straight21(ROLES_1(sec.y), E, run21.y, dLOSq.y, sec.y > 0.5 ? dE1Sq.z : dE1Sq.x, sec.y > 0.5 ? dE1Sq.x : dE1Sq.z); line21.y = t.x; on21.y = t.y; }
-              if (cand21.z > 0.0) { vec2 t = straight21(ROLES_2(sec.z), E, run21.z, dLOSq.z, sec.z > 0.5 ? dE1Sq.w : dE1Sq.z, sec.z > 0.5 ? dE1Sq.z : dE1Sq.w); line21.z = t.x; on21.z = t.y; }
-              if (cand21.w > 0.0) { vec2 t = straight21(ROLES_3(sec.w), E, run21.w, dLOSq.w, sec.w > 0.5 ? dE1Sq.y : dE1Sq.w, sec.w > 0.5 ? dE1Sq.w : dE1Sq.y); line21.w = t.x; on21.w = t.y; }
+              vec4 run21 = max(part21, vec4(max(gCutC.x, gCutG.x), max(gCutA.y, gCutI.y), max(gCutC.z, gCutG.z), max(gCutA.w, gCutI.w)));
+              if (cand21.x > 0.0) { vec2 t = straight21(ROLES_0(sec.x), gCE, run21.x, dLOSq.x, sec.x > 0.5 ? dE1Sq.x : dE1Sq.y, sec.x > 0.5 ? dE1Sq.y : dE1Sq.x); line21.x = t.x; on21.x = t.y; }
+              if (cand21.y > 0.0) { vec2 t = straight21(ROLES_1(sec.y), gCE, run21.y, dLOSq.y, sec.y > 0.5 ? dE1Sq.z : dE1Sq.x, sec.y > 0.5 ? dE1Sq.x : dE1Sq.z); line21.y = t.x; on21.y = t.y; }
+              if (cand21.z > 0.0) { vec2 t = straight21(ROLES_2(sec.z), gCE, run21.z, dLOSq.z, sec.z > 0.5 ? dE1Sq.w : dE1Sq.z, sec.z > 0.5 ? dE1Sq.z : dE1Sq.w); line21.z = t.x; on21.z = t.y; }
+              if (cand21.w > 0.0) { vec2 t = straight21(ROLES_3(sec.w), gCE, run21.w, dLOSq.w, sec.w > 0.5 ? dE1Sq.y : dE1Sq.w, sec.w > 0.5 ? dE1Sq.w : dE1Sq.y); line21.w = t.x; on21.w = t.y; }
               sec = abs(sec - on21);
               haveShallowLine *= 1.0 - on21;
               haveSteepLine *= 1.0 - on21;
@@ -1206,19 +1184,19 @@ void main()
         if (any(greaterThan(isCut(blendResult) * vec4(greaterThanEqual(cand20, vec4(24.0))), vec4(0.0))))
         {
           vec4 cutK = isCut(blendResult);
-          vec4 sB = FLAG(iB, BIT_SEC), sD = FLAG(iD, BIT_SEC), sF = FLAG(iF, BIT_SEC), sH = FLAG(iH, BIT_SEC);
+          vec4 sB = FLAG(gIB, BIT_SEC), sD = FLAG(gID, BIT_SEC), sF = FLAG(gIF, BIT_SEC), sH = FLAG(gIH, BIT_SEC);
           vec4 flipK = vec4(0.0);
-          if (cutK.x > 0.5 && cand20.x >= 24.0) flipK.x = knightFlip37(sec.x > 0.5, E, D, B, G, C, dE4.y, dE4.x, cand20.x, cD.z, sD.z, cB.z, sB.z);
-          if (cutK.y > 0.5 && cand20.y >= 24.0) flipK.y = knightFlip37(sec.y > 0.5, E, B, F, A, I, dE4.x, dE4.z, cand20.y, cB.w, sB.w, cF.w, sF.w);
-          if (cutK.z > 0.5 && cand20.z >= 24.0) flipK.z = knightFlip37(sec.z > 0.5, E, F, H, C, G, dE4.z, dE4.w, cand20.z, cF.x, sF.x, cH.x, sH.x);
-          if (cutK.w > 0.5 && cand20.w >= 24.0) flipK.w = knightFlip37(sec.w > 0.5, E, H, D, I, A, dE4.w, dE4.y, cand20.w, cH.y, sH.y, cD.y, sD.y);
+          if (cutK.x > 0.5 && cand20.x >= 24.0) flipK.x = knightFlip37(sec.x > 0.5, gCE, gCD, gCB, gCG, gCC, dE4.y, dE4.x, cand20.x, cD.z, sD.z, cB.z, sB.z);
+          if (cutK.y > 0.5 && cand20.y >= 24.0) flipK.y = knightFlip37(sec.y > 0.5, gCE, gCB, gCF, gCA, gCI, dE4.x, dE4.z, cand20.y, cB.w, sB.w, cF.w, sF.w);
+          if (cutK.z > 0.5 && cand20.z >= 24.0) flipK.z = knightFlip37(sec.z > 0.5, gCE, gCF, gCH, gCC, gCG, dE4.z, dE4.w, cand20.z, cF.x, sF.x, cH.x, sH.x);
+          if (cutK.w > 0.5 && cand20.w >= 24.0) flipK.w = knightFlip37(sec.w > 0.5, gCE, gCH, gCD, gCI, gCA, dE4.w, dE4.y, cand20.w, cH.y, sH.y, cD.y, sD.y);
           if (any(greaterThan(flipK, vec4(0.0))))
           {
-            vec4 straightO = vec4(sameF(A, sec.x > 0.5 ? D : B), sameF(C, sec.y > 0.5 ? B : F), sameF(I, sec.z > 0.5 ? F : H), sameF(G, sec.w > 0.5 ? H : D));
-            vec4 lineO = vec4(sec.x > 0.5 ? sameF(G, D) : sameF(C, B), sec.y > 0.5 ? sameF(A, B) : sameF(I, F),
-                              sec.z > 0.5 ? sameF(C, F) : sameF(G, H), sec.w > 0.5 ? sameF(I, H) : sameF(A, D));
-            vec4 block37 = vec4(sECard.z * sECard.w * sameF(E, I), sECard.y * sECard.w * sameF(E, G),
-                                sECard.x * sECard.y * sameF(E, A), sECard.x * sECard.z * sameF(E, C));
+            vec4 straightO = vec4(sameF(gCA, sec.x > 0.5 ? gCD : gCB), sameF(gCC, sec.y > 0.5 ? gCB : gCF), sameF(gCI, sec.z > 0.5 ? gCF : gCH), sameF(gCG, sec.w > 0.5 ? gCH : gCD));
+            vec4 lineO = vec4(sec.x > 0.5 ? sameF(gCG, gCD) : sameF(gCC, gCB), sec.y > 0.5 ? sameF(gCA, gCB) : sameF(gCI, gCF),
+                              sec.z > 0.5 ? sameF(gCC, gCF) : sameF(gCG, gCH), sec.w > 0.5 ? sameF(gCI, gCH) : sameF(gCA, gCD));
+            vec4 block37 = vec4(sECard.z * sECard.w * sameF(gCE, gCI), sECard.y * sECard.w * sameF(gCE, gCG),
+                                sECard.x * sECard.y * sameF(gCE, gCA), sECard.x * sECard.z * sameF(gCE, gCC));
             blendResult *= 1.0 - flipK * straightO * lineO * block37;
             flipK *= 1.0 - straightO;
             sec = abs(sec - flipK);
@@ -1228,19 +1206,19 @@ void main()
         }
 
         // ---- 29. The burr of a square stroke ----
-        if (E.x <= XBRZ_DARK && dot(sECard, vec4(1.0)) == 1.0
+        if (gCE.x <= XBRZ_DARK && dot(sECard, vec4(1.0)) == 1.0
             && any(greaterThan(isCut(blendResult) * line * vec4(greaterThan(cand20, vec4(XBRZ_JUNCTION))), vec4(0.0))))
         {
           vec4 nC = mix(vec4(cD.y, cB.z, cF.w, cH.x), vec4(cB.w, cF.x, cH.y, cD.z), sec);
           vec4 dEN = mix(dE4.yxzw, dE4.xzwy, sec);
-          vec4 cP = vec4(cA.z, cC.w, cI.x, cG.y);
-          vec4 oA = mix(vec4(sameF(A, B), sameF(C, F), sameF(I, H), sameF(G, D)), vec4(sameF(A, D), sameF(C, B), sameF(I, F), sameF(G, H)), sec);
-          vec4 ok = vec4(lessThan(vec4(iC.x, iA.y, iC.z, iA.w), vec4(BIT_BLOCKED))) * vec4(cC.x, cA.y, cC.z, cA.w) + vec4(lessThan(vec4(iG.x, iI.y, iG.z, iI.w), vec4(BIT_BLOCKED))) * vec4(cG.x, cI.y, cG.z, cI.w);
+          vec4 cP = vec4(gCutA.z, gCutC.w, gCutI.x, gCutG.y);
+          vec4 oA = mix(vec4(sameF(gCA, gCB), sameF(gCC, gCF), sameF(gCI, gCH), sameF(gCG, gCD)), vec4(sameF(gCA, gCD), sameF(gCC, gCB), sameF(gCI, gCF), sameF(gCG, gCH)), sec);
+          vec4 ok = vec4(lessThan(vec4(gIC.x, gIA.y, gIC.z, gIA.w), vec4(BIT_BLOCKED))) * vec4(gCutC.x, gCutA.y, gCutC.z, gCutA.w) + vec4(lessThan(vec4(gIG.x, gII.y, gIG.z, gII.w), vec4(BIT_BLOCKED))) * vec4(gCutG.x, gCutI.y, gCutG.z, gCutI.w);
           vec4 tip = vec4(sECard.z + sECard.w, sECard.y + sECard.w, sECard.x + sECard.y, sECard.x + sECard.z);
-          vec4 lN = mix(vec4(D.x, B.x, F.x, H.x), vec4(B.x, F.x, H.x, D.x), sec);
-          float sA = sameF(E, A), sC = sameF(E, C), sG = sameF(E, G), sI = sameF(E, I);
+          vec4 lN = mix(vec4(gCD.x, gCB.x, gCF.x, gCH.x), vec4(gCB.x, gCF.x, gCH.x, gCD.x), sec);
+          float sA = sameF(gCE, gCA), sC = sameF(gCE, gCC), sG = sameF(gCE, gCG), sI = sameF(gCE, gCI);
           tip *= 1.0 - min(vec4(sA + sC + sG, sC + sA + sI, sI + sC + sG, sG + sA + sI), vec4(1.0));
-          tip *= vec4(greaterThan(lN, vec4(E.x)));
+          tip *= vec4(greaterThan(lN, vec4(gCE.x)));
           vec4 burr = tip * vec4(lessThan(ok, vec4(0.5))) * isCut(blendResult) * line * oA * (1.0 - nC) * (1.0 - cP)
                     * vec4(greaterThan(cand20, vec4(XBRZ_JUNCTION))) * vec4(greaterThanEqual(dEN, vec4(XBRZ_STRAIGHT)));
           blendResult *= 1.0 - burr;
@@ -1257,14 +1235,8 @@ void main()
                   * (1.0 - FLAG(nW, BIT_TONE) * (1.0 - blockedBit) * (1.0 - weak));
         if (any(greaterThan(pair, vec4(0.5))))
         {
-          if (!haveDiagPix)
-          {
-            cachedA = toYCbCr(P(-1., -1.)); cachedC = toYCbCr(P(1., -1.));
-            cachedG = toYCbCr(P(-1.,  1.)); cachedI = toYCbCr(P(1.,  1.));
-            haveDiagPix = true;
-          }
-          A = cachedA; C = cachedC; G = cachedG; I = cachedI;
-          blendResult *= 1.0 - dropCross28(pair, sec, E, A, B, C, D, F, G, H, I);
+          ensureDiagPix();
+          blendResult *= 1.0 - dropCross28(pair, sec, gCE, gCA, gCB, gCC, gCD, gCF, gCG, gCH, gCI);
         }
       }
 
@@ -1276,17 +1248,12 @@ void main()
                     * vec4(greaterThanEqual(pDistSq, vec4(SQ255(XBRZ_HOOK))));
         if (any(greaterThan(lone24, vec4(0.0))))
         {
-          if (!haveDiagInfo)
-          {
-            iA = INFO_AT(-1.0, -1.0); iC = INFO_AT(1.0, -1.0); iG = INFO_AT(-1.0, 1.0); iI = INFO_AT(1.0, 1.0);
-            haveDiagInfo = true;
-          }
-          if (!haveDiagCut) { cA = p0CutNoWeak(iA); cC = p0CutNoWeak(iC); cG = p0CutNoWeak(iG); cI = p0CutNoWeak(iI); haveDiagCut = true; }
-          vec4 partSh = vec4(max(cD.z, cC.z), max(cF.w, cA.w), max(cF.x, cG.x), max(cD.y, cI.y));
-          vec4 partSt = vec4(max(cB.z, cG.z), max(cB.w, cI.w), max(cH.x, cC.x), max(cH.y, cA.y));
+          ensureDiagCut();
+          vec4 partSh = vec4(max(cD.z, gCutC.z), max(cF.w, gCutA.w), max(cF.x, gCutG.x), max(cD.y, gCutI.y));
+          vec4 partSt = vec4(max(cB.z, gCutG.z), max(cB.w, gCutI.w), max(cH.x, gCutC.x), max(cH.y, gCutA.y));
           vec4 steepOnScreen = vec4(haveSteepLine.x, haveShallowLine.y, haveSteepLine.z, haveShallowLine.w);
           vec4 part = mix(partSh, partSt, steepOnScreen);
-          vec4 dW24 = vec4(iA.z, iC.w, iI.x, iG.y);
+          vec4 dW24 = vec4(gIA.z, gIC.w, gII.x, gIG.y);
           vec4 diag24 = p0DrawsLine(dW24)
                       * vec4(equal(FLAG(dW24, BIT_SHALLOW), haveShallowLine))
                       * vec4(equal(FLAG(dW24, BIT_STEEP), haveSteepLine))
@@ -1294,17 +1261,11 @@ void main()
           hook24 = lone24 * (1.0 - max(part, diag24));
           if (any(greaterThan(hook24, vec4(0.0))))
           {
-            if (!haveDiagPix)
-            {
-              cachedA = toYCbCr(P(-1., -1.)); cachedC = toYCbCr(P(1., -1.));
-              cachedG = toYCbCr(P(-1.,  1.)); cachedI = toYCbCr(P(1.,  1.));
-              haveDiagPix = true;
-            }
-            A = cachedA; C = cachedC; G = cachedG; I = cachedI;
-            vec4 wAdj24 = vec4(haveSteepLine.x > 0.5 ? iC.z : iG.z, haveSteepLine.y > 0.5 ? iI.w : iA.w,
-                               haveSteepLine.z > 0.5 ? iG.x : iC.x, haveSteepLine.w > 0.5 ? iA.y : iI.y);
-            vec4 sAdj24 = vec4(haveSteepLine.x > 0.5 ? sameF(B, C) : sameF(D, G), haveSteepLine.y > 0.5 ? sameF(F, I) : sameF(B, A),
-                               haveSteepLine.z > 0.5 ? sameF(H, G) : sameF(F, C), haveSteepLine.w > 0.5 ? sameF(D, A) : sameF(H, I));
+            ensureDiagPix();
+            vec4 wAdj24 = vec4(haveSteepLine.x > 0.5 ? gIC.z : gIG.z, haveSteepLine.y > 0.5 ? gII.w : gIA.w,
+                               haveSteepLine.z > 0.5 ? gIG.x : gIC.x, haveSteepLine.w > 0.5 ? gIA.y : gII.y);
+            vec4 sAdj24 = vec4(haveSteepLine.x > 0.5 ? sameF(gCB, gCC) : sameF(gCD, gCG), haveSteepLine.y > 0.5 ? sameF(gCF, gCI) : sameF(gCB, gCA),
+                               haveSteepLine.z > 0.5 ? sameF(gCH, gCG) : sameF(gCF, gCC), haveSteepLine.w > 0.5 ? sameF(gCD, gCA) : sameF(gCH, gCI));
             hook24 *= 1.0 - p0DrawsLine(wAdj24) * sAdj24;
           }
         }
@@ -1315,14 +1276,8 @@ void main()
       float nCut23 = dot(isCut(blendResult), vec4(1.0));
       if (nCut23 > 3.5 && minDE1Sq >= SQ255(XBRZ_LOOSE))
       {
-        if (!haveDiagPix)
-        {
-          cachedA = toYCbCr(P(-1., -1.)); cachedC = toYCbCr(P(1., -1.));
-          cachedG = toYCbCr(P(-1.,  1.)); cachedI = toYCbCr(P(1.,  1.));
-          haveDiagPix = true;
-        }
-        A = cachedA; C = cachedC; G = cachedG; I = cachedI;
-        if (sameF(E, A) + sameF(E, C) + sameF(E, G) + sameF(E, I) < 0.5)
+        ensureDiagPix();
+        if (sameF(gCE, gCA) + sameF(gCE, gCC) + sameF(gCE, gCG) + sameF(gCE, gCI) < 0.5)
         {
           line = vec4(0.0); haveShallowLine = vec4(0.0); haveSteepLine = vec4(0.0);
           small23 = vec4(1.0);
@@ -1331,17 +1286,11 @@ void main()
       // ---- 23b. A loose pixel cut by different colors ----
       if (dot(small23, vec4(1.0)) < 0.5 && nCut23 > 2.5 && minDE1Sq >= SQ255(XBRZ_LONE23))
       {
-        if (!haveDiagPix)
-        {
-          cachedA = toYCbCr(P(-1., -1.)); cachedC = toYCbCr(P(1., -1.));
-          cachedG = toYCbCr(P(-1.,  1.)); cachedI = toYCbCr(P(1.,  1.));
-          haveDiagPix = true;
-        }
-        A = cachedA; C = cachedC; G = cachedG; I = cachedI;
-        if (!withinY255(E, A, XBRZ_LONE23) && !withinY255(E, C, XBRZ_LONE23) && !withinY255(E, G, XBRZ_LONE23) && !withinY255(E, I, XBRZ_LONE23))
+        ensureDiagPix();
+        if (!withinY255(gCE, gCA, XBRZ_LONE23) && !withinY255(gCE, gCC, XBRZ_LONE23) && !withinY255(gCE, gCG, XBRZ_LONE23) && !withinY255(gCE, gCI, XBRZ_LONE23))
         {
           vec4 cutB = isCut(blendResult);
-          vec3 kx = sec.x > 0.5 ? B : D, ky = sec.y > 0.5 ? F : B, kz = sec.z > 0.5 ? H : F, kw = sec.w > 0.5 ? D : H;
+          vec3 kx = sec.x > 0.5 ? gCB : gCD, ky = sec.y > 0.5 ? gCF : gCB, kz = sec.z > 0.5 ? gCH : gCF, kw = sec.w > 0.5 ? gCD : gCH;
           float farSq = 0.0;
           if (cutB.x * cutB.y > 0.5) farSq = max(farSq, distSqY(kx, ky));
           if (cutB.y * cutB.z > 0.5) farSq = max(farSq, distSqY(ky, kz));
@@ -1367,21 +1316,11 @@ void main()
         vec4 baseB = stub * vec4(lessThan(dLOSq, vec4(SQ255(XBRZ_SAME)))) * vec4(greaterThanEqual(dMinCSq, vec4(SQ255(XBRZ_STRAIGHT))));
         if (any(greaterThan(baseB, vec4(0.5))))
         {
-          if (!haveDiagPix)
-          {
-            cachedA = toYCbCr(P(-1., -1.)); cachedC = toYCbCr(P(1., -1.));
-            cachedG = toYCbCr(P(-1.,  1.)); cachedI = toYCbCr(P(1.,  1.));
-            haveDiagPix = true;
-          }
-          A = cachedA; C = cachedC; G = cachedG; I = cachedI;
-          if (!haveDiagInfo)
-          {
-            iA = INFO_AT(-1.0, -1.0); iC = INFO_AT(1.0, -1.0); iG = INFO_AT(-1.0, 1.0); iI = INFO_AT(1.0, 1.0);
-            haveDiagInfo = true;
-          }
+          ensureDiagPix();
+          ensureDiagInfo();
           vec4 dOppMaxSq = max(dE1Sq.yxzw, dE1Sq.xzwy).zwxy;
           vec4 oppLine = (line * (1.0 - hook24)).zwxy;
-          vec4 diagE = vec4(sameF(E, A), sameF(E, C), sameF(E, I), sameF(E, G));
+          vec4 diagE = vec4(sameF(gCE, gCA), sameF(gCE, gCC), sameF(gCE, gCI), sameF(gCE, gCG));
           float notDotE = float(minDE1Sq < SQ255(XBRZ_LOOSE)
                                 || dot(diagE, vec4(1.0)) > 0.5);
           float isTwoCut = float(dot(cutB, vec4(1.0)) < 2.5);
@@ -1391,12 +1330,12 @@ void main()
           vec4 adjLine = cutB * line * (1.0 - hook24) * vec4(lessThan(dLOSq, vec4(SQ255(XBRZ_SAME)))) * diagE;
           vec4 adjBridge = vec4(isTwoCut) * diagE * max(adjLine.yzwx, adjLine.wxyz);
           vec4 adjWeak = cutB * (1.0 - line) * vec4(greaterThanEqual(dLOSq, vec4(SQ255(XBRZ_SAME))));
-          vec4 oW15 = vec4(iA.z, iC.w, iI.x, iG.y);
+          vec4 oW15 = vec4(gIA.z, gIC.w, gII.x, gIG.y);
           vec4 oLine15 = p0DrawsLine(oW15);
-          vec4 lDiag15 = 0.5 * (vec4(D.x, B.x, F.x, H.x) + vec4(B.x, F.x, H.x, D.x));
-          vec4 lOpp15 = vec4(A.x, C.x, I.x, G.x);
+          vec4 lDiag15 = 0.5 * (vec4(gCD.x, gCB.x, gCF.x, gCH.x) + vec4(gCB.x, gCF.x, gCH.x, gCD.x));
+          vec4 lOpp15 = vec4(gCA.x, gCC.x, gCI.x, gCG.x);
           vec4 darkDiag15 = vec4(lessThanEqual(lDiag15, vec4(XBRZ_DARK)))
-                          * vec4(greaterThanEqual(min(vec4(E.x), lOpp15), lDiag15 + 0.2));
+                          * vec4(greaterThanEqual(min(vec4(gCE.x), lOpp15), lDiag15 + 0.2));
           vec4 darkAdjBridge = vec4(isTwoCut * notDotE) * max(adjWeak.yzwx, adjWeak.wxyz) * oLine15 * darkDiag15;
           vec4 promB = baseB
                      * max(cutB.zwxy * max(vec4(notDotE) * max(1.0 - oppLine, vec4(lessThan(2.25 * dOppMaxSq, dMinCSq))), twoCutBridge),
@@ -1404,15 +1343,9 @@ void main()
           line = max(line, promB);
           stub *= 1.0 - promB;
         }
-        if (E.x <= XBRZ_DARK && any(greaterThan(stub, vec4(0.5))))
+        if (gCE.x <= XBRZ_DARK && any(greaterThan(stub, vec4(0.5))))
         {
-          if (!haveDiagPix)
-          {
-            cachedA = toYCbCr(P(-1., -1.)); cachedC = toYCbCr(P(1., -1.));
-            cachedG = toYCbCr(P(-1.,  1.)); cachedI = toYCbCr(P(1.,  1.));
-            haveDiagPix = true;
-          }
-          A = cachedA; C = cachedC; G = cachedG; I = cachedI;
+          ensureDiagPix();
           if (!haveSqrt)
           {
             dE1_raw = sqrt(dE1Sq); dLO_raw = sqrt(dLOSq);
@@ -1421,14 +1354,14 @@ void main()
           }
           // Exact D4 neighbor words along each corner's local h (shallow) and v (steep) axes:
           // x: h=D, v=B | y: h=B, v=F | z: h=F, v=H | w: h=H, v=D
-          vec4 wSh = vec4(iD.x, iB.y, iF.z, iH.w);
-          vec4 wSt = vec4(iB.x, iF.y, iH.z, iD.w);
+          vec4 wSh = vec4(gID.x, gIB.y, gIF.z, gIH.w);
+          vec4 wSt = vec4(gIB.x, gIF.y, gIH.z, gID.w);
           vec4 nSh = p0DrawsLine(wSh) * FLAG(wSh, BIT_SHALLOW) * (1.0 - FLAG(wSh, BIT_STEEP));
           vec4 nSt = p0DrawsLine(wSt) * FLAG(wSt, BIT_STEEP) * (1.0 - FLAG(wSt, BIT_SHALLOW));
           vec4 contE_sh = sECard.zwyx;
           vec4 contE_st = sECard.wyxz;
-          vec4 wall_sh  = vec4(sameF(B, A) * sameF(B, C), sameF(F, C) * sameF(F, I),
-                               sameF(H, I) * sameF(H, G), sameF(D, G) * sameF(D, A));
+          vec4 wall_sh  = vec4(sameF(gCB, gCA) * sameF(gCB, gCC), sameF(gCF, gCC) * sameF(gCF, gCI),
+                               sameF(gCH, gCI) * sameF(gCH, gCG), sameF(gCD, gCG) * sameF(gCD, gCA));
           vec4 wall_st  = wall_sh.wxyz;
           vec4 dEh5 = dE4.yxzw, dEv5 = dE4.xzwy;
           vec4 rampSh = vec4(lessThan(dEh5 + cand20, 1.30 * dEv5));
@@ -1445,9 +1378,7 @@ void main()
 
     // ---- 14. Straight steps ----
     evalSteps14(blendResult, line, haveSteepLine, haveShallowLine,
-                iB, iD, iF, iH, dE1Sq, dLOSq,
-                haveE, cachedE, haveCardPix, cBpix, cDpix, cFpix, cHpix,
-                haveDiagPix, cachedA, cachedC, cachedG, cachedI,
+                dE1Sq, dLOSq,
                 nn, ty, thinN, thinSteep);
   }
   vec4 over = vec4(greaterThan(nn, vec4(0.0)));
