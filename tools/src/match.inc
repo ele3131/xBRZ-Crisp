@@ -5,7 +5,7 @@
 @STAGE_MATCH@
 
 @include "bits.inc"
-#define INFO_AT(x, y) stripResolve(INFO_RAW_AT(x, y))
+#define INFO_AT(x, y) stripResolveRaw(INFO_FETCH(x, y))
 @include "geom_d4.inc"
 @include "color.inc"
 @include "match_geom.inc"
@@ -260,22 +260,20 @@ vec4 tagArc21(vec4 res, vec4 samePair, TagXY txy)
 // while verifying 3x3 color continuity (immune to stale resolve neighbor words and 1px diagonal strokes).
 vec4 tagArc45Chord(vec4 res, vec4 samePair, TagXY txy)
 {
-  vec4 c45 = cut4(res) * rIsLine45(res);
-  if (dot(c45 * samePair, vec4(1.0)) <= 0.5) return res;
+  vec4 c45 = cut4(res) * rIsLine45(res) * samePair;
+  vec4 candH = c45 * txy.lX * (1.0 - txy.lY) * (1.0 - cut4(res.yzwx))
+             * vec4(lessThan(vec4(sFSq, sHSq, sDSq, sBSq), vec4(SQ255(XBRZ_SAME_M))));
+  vec4 candV = c45 * txy.lY * (1.0 - txy.lX) * (1.0 - cut4(res.wxyz))
+             * vec4(lessThan(vec4(sHSq, sDSq, sBSq, sFSq), vec4(SQ255(XBRZ_SAME_M))));
+  if (dot(candH + candV, vec4(1.0)) <= 0.5) return res;
   vec4 shX = isShLine(txy.wX), stY = isStLine(txy.wY);
   vec4 wXr = rotCW(txy.wY), wYr = rotCCW(txy.wX);
-  vec4 contX = txy.lX * (1.0 - cut4(wXr) * FLAG(wXr, BIT_LINE));
-  vec4 contY = txy.lY * (1.0 - cut4(wYr) * FLAG(wYr, BIT_LINE));
-  vec4 flatY = (1.0 - max(txy.lY, stY)) * (1.0 - max(rotCCW(txy.lX), rotCCW(shX))) * (1.0 - cut4(res.yzwx));
-  vec4 flatX = (1.0 - max(txy.lX, shX)) * (1.0 - max(rotCW(txy.lY), rotCW(stY))) * (1.0 - cut4(res.wxyz));
-  vec4 flatESqH = vec4(sFSq, sHSq, sDSq, sBSq);
-  vec4 flatESqV = vec4(sHSq, sDSq, sBSq, sFSq);
   vec4 flatNbrH = vec4(gIF.x, gIH.y, gID.z, gIB.w);
   vec4 flatNbrV = vec4(gIH.x, gID.y, gIB.z, gIF.w);
-  vec4 arcH = c45 * samePair * contX * flatY
-            * vec4(lessThan(flatESqH, vec4(SQ255(XBRZ_SAME_M)))) * (1.0 - cut4(flatNbrH));
-  vec4 arcV = c45 * samePair * contY * flatX
-            * vec4(lessThan(flatESqV, vec4(SQ255(XBRZ_SAME_M)))) * (1.0 - cut4(flatNbrV));
+  vec4 arcH = candH * (1.0 - cut4(wXr) * FLAG(wXr, BIT_LINE))
+            * (1.0 - stY) * (1.0 - max(rotCCW(txy.lX), rotCCW(shX))) * (1.0 - cut4(flatNbrH));
+  vec4 arcV = candV * (1.0 - cut4(wYr) * FLAG(wYr, BIT_LINE))
+            * (1.0 - shX) * (1.0 - max(rotCW(txy.lY), rotCW(stY))) * (1.0 - cut4(flatNbrV));
   if (dot(arcH + arcV, vec4(1.0)) <= 0.5) return res;
   ensureDiagColor();
   vec4 flatOutH = vec4(float(withinY255(gCC, nB, XBRZ_SAME_M)), float(withinY255(gCI, nF, XBRZ_SAME_M)),
@@ -322,12 +320,12 @@ void main()
     FRAG_OUT = vec4(0.0);
     return;
   }
-  vec4 resRaw = vec4(0.0), live = vec4(0.0), aW0 = vec4(0.0);
+  vec4 resRaw = vec4(0.0), aW0 = vec4(0.0);
   bool noCuts = true;
   if (!resZero)
   {
     resRaw = floor(rawRes * 255.0 + 0.5);
-    live = cut4(resRaw);
+    vec4 live = cut4(resRaw);
     aW0 = (1.0 - live) * FLAG(resRaw, BIT_TOMB_ACTIVE);
     noCuts = dot(live + aW0, vec4(1.0)) == 0.0;
   }
@@ -351,36 +349,8 @@ void main()
     return;
   }
 
-  vec4 tomb = vec4(0.0), w0Blocked = vec4(0.0), flip37Bit = vec4(0.0), w0PlainLine = vec4(0.0), res = vec4(0.0), w0AnyCut = vec4(0.0);
-  if (!resZero)
-  {
-    vec4 isDead = 1.0 - live;
-    tomb = isDead * resRaw;
-    vec4 lostAny = isDead * FLAG(resRaw, BIT_TOMB_CUT);
-    if (dot(live, vec4(1.0)) > 0.5)
-    {
-      if (all(lessThan(resRaw * live, vec4(31.5))))
-      {
-        res = live * resRaw;
-      }
-      else
-      {
-        vec4 sh0 = FLAG(resRaw, BIT_SHALLOW), st0 = FLAG(resRaw, BIT_STEEP), ln0 = FLAG(resRaw, BIT_LINE);
-        vec4 liveNoSlope = live * (1.0 - sh0) * (1.0 - st0);
-        vec4 live45 = liveNoSlope * ln0;
-        vec4 livePlain = liveNoSlope * (1.0 - ln0);
-        vec4 f32_0 = FLAG(resRaw, BIT_LONG3), f128_0 = FLAG(resRaw, BIT_LONG4);
-        vec4 live21Blk = live * ln0 * abs(sh0 - st0) * f32_0 * f128_0;
-        w0Blocked = live45 * f128_0 + live21Blk;
-        flip37Bit = live45 * f32_0;
-        w0PlainLine = livePlain * f32_0;
-        res = live * (resRaw - liveNoSlope * (32.0 * f32_0 + 128.0 * f128_0) - 160.0 * live21Blk);
-      }
-    }
-    w0AnyCut = max(lostAny, live * vec4(notEqual(BLEND(res), vec4(2.0))));
-  }
+  vec4 res = resZero ? vec4(0.0) : stripResolve(resRaw);
   vec4 res0 = res;
-
 
   gHaveCardI = false; gHaveDiagI = false; gHaveDiagC = false;
   float minSideSq = min(min(sBSq, sDSq), min(sFSq, sHSq));
@@ -392,7 +362,7 @@ void main()
   bool loneE = minSideSq >= SQ255(XBRZ_SAME_M);
 
   // ---- Phase 1: Rescues (26Lost+43+cont45) ----
-  res = applyRule26Lost(res, tomb, aW0, pairSq, minCornerSq, maxCornerSq);
+  res = applyRule26Lost(res, resRaw, aW0, pairSq, minCornerSq, maxCornerSq);
 
   // ---- Phase 2: Upgrades, Prunes & Color Flips (26f, 26b, 28Match, 26e, 26c, 38, 39, 40, 45, 48c, ghost37) ----
   if (dot(cut4(res), vec4(1.0)) > 0.0)
@@ -400,7 +370,7 @@ void main()
     res = applyRule26f(res, pairSq, minCornerSq);
     res = applyRule26b(res, pairSq, minCornerSq, maxCornerSq);
     res = applyRule28Match(res, pairSq);
-    if (dot(cut4(res), vec4(1.0)) > 0.0) res = junc4(res, w0Blocked, pairSq, minCornerSq);
+    if (dot(cut4(res), vec4(1.0)) > 0.0) res = junc4(res, resRaw, pairSq, minCornerSq);
     if (dot(cut4(res), vec4(1.0)) > 0.0)
     {
       vec4 m39 = cut4(res) * vec4(greaterThan(minCornerSq, vec4(SQ255(20.0))))
@@ -424,15 +394,21 @@ void main()
                            float(sDSq < SQ255(XBRZ_SAME_M) && sHSq < SQ255(XBRZ_SAME_M)),
                            float(sDSq < SQ255(XBRZ_SAME_M) && sBSq < SQ255(XBRZ_SAME_M)),
                            float(sFSq < SQ255(XBRZ_SAME_M) && sBSq < SQ255(XBRZ_SAME_M)));
-      vec4 flip37 = cut4(res) * rIsLine45(res) * flip37Bit
+      vec4 flip37 = cut4(res) * rIsLine45(res)
                   * vec4(greaterThanEqual(pairSq, vec4(SQ255(24.0)))) * sOppCard;
       if (dot(flip37, vec4(1.0)) > 0.5)
       {
-        ensureCardInfo();
-        vec4 fSec = FLAG(res, BIT_SEC);
-        vec4 fPart = mix(cardOppV(gIB, gID, gIF, gIH), cardOppH(gIB, gID, gIF, gIH), fSec);
-        vec4 fOther = pickCard4(gIB, gID, gIF, gIH, fSec);
-        res *= 1.0 - flip37 * (1.0 - cut4(fPart)) * (1.0 - rDrawsLine(fOther));
+        flip37 *= cut4(resRaw) * FLAG(resRaw, BIT_LINE)
+                * (1.0 - FLAG(resRaw, BIT_SHALLOW)) * (1.0 - FLAG(resRaw, BIT_STEEP))
+                * FLAG(resRaw, BIT_TOMB_ACTIVE);
+        if (dot(flip37, vec4(1.0)) > 0.5)
+        {
+          ensureCardInfo();
+          vec4 fSec = FLAG(res, BIT_SEC);
+          vec4 fPart = mix(cardOppV(gIB, gID, gIF, gIH), cardOppH(gIB, gID, gIF, gIH), fSec);
+          vec4 fOther = pickCard4(gIB, gID, gIF, gIH, fSec);
+          res *= 1.0 - flip37 * (1.0 - cut4(fPart)) * (1.0 - rDrawsLine(fOther));
+        }
       }
     }
   }
@@ -441,12 +417,18 @@ void main()
   if (dot(cut4(res), vec4(1.0)) > 0.0)
   {
     vec4 stubBase = vec4(equal(BLEND(res), vec4(1.0))) * (1.0 - FLAG(res, BIT_LINE))
-                  * (1.0 - w0PlainLine)
                   * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))))
                   * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(64.0))));
     if (dot(stubBase, vec4(1.0)) > 0.5)
     {
+      vec4 live0 = cut4(resRaw);
+      vec4 w0PlainLine = live0 * (1.0 - FLAG(resRaw, BIT_LINE))
+                       * (1.0 - FLAG(resRaw, BIT_SHALLOW)) * (1.0 - FLAG(resRaw, BIT_STEEP))
+                       * FLAG(resRaw, BIT_TOMB_ACTIVE);
+      stubBase *= 1.0 - w0PlainLine;
       vec4 cRes = cut4(res);
+      vec4 w0AnyCut = max((1.0 - live0) * FLAG(resRaw, BIT_TOMB_CUT),
+                          live0 * vec4(notEqual(BLEND(resRaw), vec4(2.0))));
       vec4 lostC = w0AnyCut * (1.0 - cRes);
       vec4 lostAdj = lostC.wxyz + lostC.yzwx;
       vec4 curAdj  = cRes.wxyz + cRes.yzwx;

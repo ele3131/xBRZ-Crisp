@@ -601,12 +601,9 @@ vec4 stripResolve(vec4 w)
 {
 #if __VERSION__ >= 300
   uvec4 u = uvec4(w + 0.5);
-  if (all(equal(u & uvec4(160u), uvec4(0u)))) return w;
-  uvec4 live = uvec4(notEqual(u & uvec4(3u), uvec4(0u)));
-  uvec4 noSlope = uvec4(equal(u & uvec4(80u), uvec4(0u)));
-  uvec4 blk21 = uvec4(equal(u & uvec4(160u), uvec4(160u)));
-  uvec4 mask = (noSlope | blk21) * uvec4(160u);
-  return vec4((u & ~mask) * live);
+  uvec4 liveM = 0u - uvec4(notEqual(u & uvec4(3u), uvec4(0u)));
+  uvec4 clrM  = 0u - (uvec4(equal(u & uvec4(80u), uvec4(0u))) | uvec4(equal(u & uvec4(160u), uvec4(160u))));
+  return vec4((u & ~(clrM & uvec4(160u))) & liveM);
 #else
   if (all(lessThan(w, vec4(31.5)))) return w;
   vec4 live = cut4(w);
@@ -616,6 +613,25 @@ vec4 stripResolve(vec4 w)
   vec4 blk21 = abs(sh - st) * f32 * f128;
   return live * (w - noSlope * (32.0 * f32 + 128.0 * f128) - 160.0 * blk21);
 #endif
+}
+vec4 stripResolveRaw(vec4 raw)
+{
+#if __VERSION__ >= 300
+  return stripResolve(raw * 255.0);
+#else
+  return stripResolve(floor(raw * 255.0 + 0.5));
+#endif
+}
+bool rawBlocked45(float rw)
+{
+  return rw >= 127.5 && BLEND(rw) > 0.5 && FLAG(rw, BIT_LINE) > 0.5
+      && FLAG(rw, BIT_SHALLOW) + FLAG(rw, BIT_STEEP) < 0.5;
+}
+bool rawBlocked21(float rw)
+{
+  return rw >= 160.0 && BLEND(rw) > 0.5 && FLAG(rw, BIT_LINE) > 0.5
+      && abs(FLAG(rw, BIT_SHALLOW) - FLAG(rw, BIT_STEEP)) > 0.5
+      && FLAG(rw, BIT_LONG3) > 0.5;
 }
 // ---- rule tunables (XBRZ_MINC and XBRZ_DIAG are in the menu) ----
 // rules 3, 9 and 13 belong to the crisp look rather than fixing clear xBRZ errors, so they

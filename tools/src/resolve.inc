@@ -196,10 +196,13 @@ void main()
     // Dead corners (BLEND == 0): pack lossless pass-0 tombstone (0 if never cut)
     vec4 noWeak0 = p0CutNoWeak(info);
     vec4 act0 = noWeak0 * (1.0 - blockedBit);
+    vec4 noWeakLine = noWeak0 * FLAG(info, BIT_LINE);
     vec4 noTone0 = 1.0 - FLAG(info, BIT_TONE);
-    vec4 tomb = BIT_TOMB_CUT * cut4(info)
-              + noWeak0 * (BIT_LINE * FLAG(info, BIT_LINE) + BIT_SEC * FLAG(info, BIT_SEC) + BIT_TOMB_ACTIVE * act0
-                         + noTone0 * (BIT_SHALLOW * FLAG(info, BIT_SHALLOW) + BIT_STEEP * FLAG(info, BIT_STEEP)));
+    float hasLiveOrAct = float(dot(cutFinal + isThin + act0, vec4(1.0)) > 0.5);
+    vec4 tomb = BIT_TOMB_CUT * max(hasLiveOrAct * cut4(info), noWeakLine)
+              + BIT_LINE * noWeakLine
+              + act0 * (BIT_TOMB_ACTIVE + BIT_SEC * FLAG(info, BIT_SEC)
+                      + noTone0 * (BIT_SHALLOW * FLAG(info, BIT_SHALLOW) + BIT_STEEP * FLAG(info, BIT_STEEP)));
     // Live corners (BLEND > 0): pack provenance in guaranteed-unused bit slots
     vec4 liveNoSlope = (1.0 - isDead) * (1.0 - haveShallowLine) * (1.0 - haveSteepLine) * (1.0 - isThin);
     vec4 live45 = liveNoSlope * line;

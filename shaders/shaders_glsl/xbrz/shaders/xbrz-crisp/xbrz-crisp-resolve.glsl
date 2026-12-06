@@ -261,12 +261,9 @@ vec4 stripResolve(vec4 w)
 {
 #if __VERSION__ >= 300
   uvec4 u = uvec4(w + 0.5);
-  if (all(equal(u & uvec4(160u), uvec4(0u)))) return w;
-  uvec4 live = uvec4(notEqual(u & uvec4(3u), uvec4(0u)));
-  uvec4 noSlope = uvec4(equal(u & uvec4(80u), uvec4(0u)));
-  uvec4 blk21 = uvec4(equal(u & uvec4(160u), uvec4(160u)));
-  uvec4 mask = (noSlope | blk21) * uvec4(160u);
-  return vec4((u & ~mask) * live);
+  uvec4 liveM = 0u - uvec4(notEqual(u & uvec4(3u), uvec4(0u)));
+  uvec4 clrM  = 0u - (uvec4(equal(u & uvec4(80u), uvec4(0u))) | uvec4(equal(u & uvec4(160u), uvec4(160u))));
+  return vec4((u & ~(clrM & uvec4(160u))) & liveM);
 #else
   if (all(lessThan(w, vec4(31.5)))) return w;
   vec4 live = cut4(w);
@@ -276,6 +273,25 @@ vec4 stripResolve(vec4 w)
   vec4 blk21 = abs(sh - st) * f32 * f128;
   return live * (w - noSlope * (32.0 * f32 + 128.0 * f128) - 160.0 * blk21);
 #endif
+}
+vec4 stripResolveRaw(vec4 raw)
+{
+#if __VERSION__ >= 300
+  return stripResolve(raw * 255.0);
+#else
+  return stripResolve(floor(raw * 255.0 + 0.5));
+#endif
+}
+bool rawBlocked45(float rw)
+{
+  return rw >= 127.5 && BLEND(rw) > 0.5 && FLAG(rw, BIT_LINE) > 0.5
+      && FLAG(rw, BIT_SHALLOW) + FLAG(rw, BIT_STEEP) < 0.5;
+}
+bool rawBlocked21(float rw)
+{
+  return rw >= 160.0 && BLEND(rw) > 0.5 && FLAG(rw, BIT_LINE) > 0.5
+      && abs(FLAG(rw, BIT_SHALLOW) - FLAG(rw, BIT_STEEP)) > 0.5
+      && FLAG(rw, BIT_LONG3) > 0.5;
 }
 // Canonical D4 corner-vector helpers (corners: x=TL, y=TR, z=BR, w=BL)
 vec4 rotCW(vec4 v)  { return v.wxyz; }
@@ -1538,10 +1554,13 @@ void main()
     // Dead corners (BLEND == 0): pack lossless pass-0 tombstone (0 if never cut)
     vec4 noWeak0 = p0CutNoWeak(info);
     vec4 act0 = noWeak0 * (1.0 - blockedBit);
+    vec4 noWeakLine = noWeak0 * FLAG(info, BIT_LINE);
     vec4 noTone0 = 1.0 - FLAG(info, BIT_TONE);
-    vec4 tomb = BIT_TOMB_CUT * cut4(info)
-              + noWeak0 * (BIT_LINE * FLAG(info, BIT_LINE) + BIT_SEC * FLAG(info, BIT_SEC) + BIT_TOMB_ACTIVE * act0
-                         + noTone0 * (BIT_SHALLOW * FLAG(info, BIT_SHALLOW) + BIT_STEEP * FLAG(info, BIT_STEEP)));
+    float hasLiveOrAct = float(dot(cutFinal + isThin + act0, vec4(1.0)) > 0.5);
+    vec4 tomb = BIT_TOMB_CUT * max(hasLiveOrAct * cut4(info), noWeakLine)
+              + BIT_LINE * noWeakLine
+              + act0 * (BIT_TOMB_ACTIVE + BIT_SEC * FLAG(info, BIT_SEC)
+                      + noTone0 * (BIT_SHALLOW * FLAG(info, BIT_SHALLOW) + BIT_STEEP * FLAG(info, BIT_STEEP)));
     // Live corners (BLEND > 0): pack provenance in guaranteed-unused bit slots
     vec4 liveNoSlope = (1.0 - isDead) * (1.0 - haveShallowLine) * (1.0 - haveSteepLine) * (1.0 - isThin);
     vec4 live45 = liveNoSlope * line;

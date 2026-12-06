@@ -361,7 +361,8 @@ ivec2 gIpx = ivec2(0), gMaxI = ivec2(0);
 #define OUT_SIZE params.OutputSize
 #define P(x,y) texelFetch(xbrz_crisp_refpass, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0).rgb
 #define INFO_CENTER texelFetch(Source, gIpx, 0)
-#define INFO_RAW_AT(x, y) floor(texelFetch(Source, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0) * 255.0 + 0.5)""",
+#define INFO_FETCH(x, y) texelFetch(Source, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gMaxI), 0)
+#define INFO_RAW_AT(x, y) floor(INFO_FETCH(x, y) * 255.0 + 0.5)""",
             "@MATCH_COORDS@": """  gMaxI = ivec2(ORIG_SIZE.xy) - ivec2(1);
   gIpx = clamp(ivec2(floor(vTexCoord * ORIG_SIZE.xy)), ivec2(0), gMaxI);""",
             "@STAGE_PASS1@": f"""
@@ -526,7 +527,8 @@ uniform COMPAT_PRECISION vec2 PassPrev3InputSize;
 ivec2 gIpx = ivec2(0), gSrcMaxI = ivec2(0), gOrigMaxI = ivec2(0);
 #define P(x,y) texelFetch(PassPrev3Texture, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gOrigMaxI), 0).rgb
 #define INFO_CENTER texelFetch(Texture, gIpx, 0)
-#define INFO_RAW_AT(x, y) floor(texelFetch(Texture, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gSrcMaxI), 0) * 255.0 + 0.5)
+#define INFO_FETCH(x, y) texelFetch(Texture, clamp(gIpx + ivec2(int(x), int(y)), ivec2(0), gSrcMaxI), 0)
+#define INFO_RAW_AT(x, y) floor(INFO_FETCH(x, y) * 255.0 + 0.5)
 #else
 vec2 gSrcInv = vec2(0.0), gSrcMax = vec2(0.0);
 vec2 gOrigInv = vec2(0.0), gOrigMax = vec2(0.0);
@@ -540,7 +542,8 @@ vec2 gOrigInv = vec2(0.0), gOrigMax = vec2(0.0);
 #define INFO(uv) COMPAT_TEXTURE(Texture, CLAMP_SRC(uv))
 #define INFO_CENTER INFO(coord)
 #define INFO_STEP gSrcInv
-#define INFO_RAW_AT(x, y) floor(INFO(coord + vec2(x, y) * INFO_STEP) * 255.0 + 0.5)
+#define INFO_FETCH(x, y) INFO(coord + vec2(x, y) * INFO_STEP)
+#define INFO_RAW_AT(x, y) floor(INFO_FETCH(x, y) * 255.0 + 0.5)
 vec2 coord = vec2(0.0), ocoord = vec2(0.0);
 #endif""",
         "@MATCH_COORDS@": """#if __VERSION__ >= 300
