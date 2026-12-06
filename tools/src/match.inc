@@ -327,10 +327,10 @@ void main()
   if (dot(cut4(res), vec4(1.0)) > 0.0)
   {
     res = applyRule26f(res, pairSq, minCornerSq);
-    res = applyRule26b(res, pairSq, minCornerSq, maxCornerSq, minSideSq);
+    res = applyRule26b(res, pairSq, minCornerSq, maxCornerSq);
     res = applyRule28Match(res, pairSq);
     res = applyRule26e(res, pairSq, minCornerSq);
-    if (nE.x <= 0.30) res = applyRule26c(res, pairSq);
+    if (nE.x <= 0.30 && dot(nE.yz, nE.yz) < SQ255(50.0)) res = applyRule26c(res, pairSq);
     if (dot(cut4(res), vec4(1.0)) > 0.0) res = junc4(res, w0, pairSq, minCornerSq);
     if (dot(cut4(res), vec4(1.0)) > 0.0)
     {

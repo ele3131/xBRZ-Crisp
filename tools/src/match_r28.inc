@@ -2,7 +2,6 @@
 // Match pass — Rule 28 post-resolve completion & Rule 28b
 // ============================================================================================
 // - catch crossing 2:1 color swaps missed in resolve when one side was R2-blocked,
-// - flip off-ramp 2:1 color when the neighbor across the shared edge draws the matching opposite 2:1 line in Q's color,
 // - 28b: unflip a Rule-18 dark 2:1 line (painting O along N, d(E,N) < min(60, d(E,O)), pair >= 40) back to N
 vec4 applyRule28Match(vec4 res, vec4 pairSq)
 {
@@ -14,36 +13,13 @@ vec4 applyRule28Match(vec4 res, vec4 pairSq)
   if (dot(p28, vec4(1.0)) > 0.5)
   {
     ensureCardInfo();
-    vec4 iB = gIB, iD = gID, iF = gIF, iH = gIH;
-    vec4 nW = pickCard4(iB, iD, iF, iH, sec28);
+    vec4 nW = pickCard4(gIB, gID, gIF, gIH, sec28);
     vec4 pair28 = p28 * cut4(nW) * FLAG(nW, BIT_LINE) * (1.0 - FLAG(nW, BIT_LONG3)) * (1.0 - FLAG(nW, BIT_LONG4))
                 * vec4(equal(FLAG(nW, BIT_SEC), sec28)) * mix(FLAG(nW, BIT_STEEP), FLAG(nW, BIT_SHALLOW), sec28);
     if (dot(pair28, vec4(1.0)) > 0.5)
     {
       ensureDiagColor();
       res *= 1.0 - dropCross28(pair28, sec28, nE, gCA, nB, gCC, nD, nF, gCG, nH, gCI);
-    }
-    vec4 opp28 = p28 * abs(sh28 - st28)
-               * cut4(nW) * FLAG(nW, BIT_LINE) * (1.0 - FLAG(nW, BIT_LONG3)) * (1.0 - FLAG(nW, BIT_LONG4))
-               * abs(FLAG(nW, BIT_SHALLOW) - FLAG(nW, BIT_STEEP))
-               * vec4(notEqual(FLAG(nW, BIT_SEC), sec28)) * mix(FLAG(nW, BIT_STEEP), FLAG(nW, BIT_SHALLOW), sec28)
-               * vec4(greaterThanEqual(pairSq, vec4(mincSq)));
-    if (dot(opp28, vec4(1.0)) > 0.5)
-    {
-      vec4 flip28 = vec4(0.0);
-      for (int k = 0; k < 4; k++)
-      {
-        vec4 m = cornerMask(k);
-        if (dot(opp28, m) < 0.5) continue;
-        bool isSh = dot(sec28, m) > 0.5;
-        vec2 nbrOff, othOff;
-        slope21Offsets(k, isSh, nbrOff, othOff);
-        vec2 extOff = nbrOff - othOff;
-        if (withinY255(cardColor(othOff), diagColor(extOff), XBRZ_SAME_M)
-            && triGt(sideSq(nbrOff), dot(pairSq, m), 1.2 * 1.2, sideSq(othOff)))
-          flip28 += m * (isSh ? -BIT_SEC : BIT_SEC);
-      }
-      res += flip28;
     }
   }
   vec4 sh18 = FLAG(res, BIT_SHALLOW), st18 = FLAG(res, BIT_STEEP), sec18 = FLAG(res, BIT_SEC);
