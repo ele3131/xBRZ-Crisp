@@ -99,6 +99,8 @@ ivec2 gIpx = ivec2(0), gMaxI = ivec2(0);
 #define BIT_TONE        32.0
 #define BIT_LONG3       32.0
 #define BIT_ARC45       32.0
+#define BIT_ARC45_H     128.0
+#define BIT_ARC45_V     160.0
 #define BIT_TOMB_ACTIVE 32.0
 #define BIT_ARC21       160.0
 #define BIT_STEEP       64.0
@@ -1819,6 +1821,50 @@ vec4 tagArc21(vec4 res, vec4 samePair, TagXY txy)
   return res;
 }
 
+// Tag C1 flat -> 45-deg -> 45-deg chord-end fillets (BIT_ARC45_H = 128, BIT_ARC45_V = 160 on 45-deg lines):
+// turns polygonal 2+ px 45-deg octagons/circles/shields into exact C1 parabolic curves at both ends
+// while verifying 3x3 color continuity (immune to stale resolve neighbor words and 1px diagonal strokes).
+vec4 tagArc45Chord(vec4 res, vec4 samePair, TagXY txy)
+{
+  vec4 c45 = cut4(res) * rIsLine45(res);
+  if (dot(c45 * samePair, vec4(1.0)) <= 0.5) return res;
+  if (!txy.ok)
+  {
+    ensureCardInfo();
+    txy.wX = cardOppH(gIB, gID, gIF, gIH);
+    txy.wY = cardOppV(gIB, gID, gIF, gIH);
+    txy.lX = cut4(txy.wX) * rIsLine45(txy.wX);
+    txy.lY = cut4(txy.wY) * rIsLine45(txy.wY);
+  }
+  vec4 shX = isShLine(txy.wX), stY = isStLine(txy.wY);
+  vec4 wXr = rotCW(txy.wY), wYr = rotCCW(txy.wX);
+  vec4 contX = txy.lX * (1.0 - cut4(wXr) * FLAG(wXr, BIT_LINE));
+  vec4 contY = txy.lY * (1.0 - cut4(wYr) * FLAG(wYr, BIT_LINE));
+  vec4 flatY = (1.0 - max(txy.lY, stY)) * (1.0 - max(rotCCW(txy.lX), rotCCW(shX))) * (1.0 - cut4(res.yzwx));
+  vec4 flatX = (1.0 - max(txy.lX, shX)) * (1.0 - max(rotCW(txy.lY), rotCW(stY))) * (1.0 - cut4(res.wxyz));
+  vec4 flatESqH = vec4(sFSq, sHSq, sDSq, sBSq);
+  vec4 flatESqV = vec4(sHSq, sDSq, sBSq, sFSq);
+  vec4 flatNbrH = vec4(gIF.x, gIH.y, gID.z, gIB.w);
+  vec4 flatNbrV = vec4(gIH.x, gID.y, gIB.z, gIF.w);
+  vec4 arcH = c45 * samePair * contX * flatY
+            * vec4(lessThan(flatESqH, vec4(SQ255(XBRZ_SAME_M)))) * (1.0 - cut4(flatNbrH));
+  vec4 arcV = c45 * samePair * contY * flatX
+            * vec4(lessThan(flatESqV, vec4(SQ255(XBRZ_SAME_M)))) * (1.0 - cut4(flatNbrV));
+  if (dot(arcH + arcV, vec4(1.0)) <= 0.5) return res;
+  ensureDiagColor();
+  vec4 flatOutH = vec4(float(withinY255(gCC, nB, XBRZ_SAME_M)), float(withinY255(gCI, nF, XBRZ_SAME_M)),
+                       float(withinY255(gCG, nH, XBRZ_SAME_M)), float(withinY255(gCA, nD, XBRZ_SAME_M)));
+  vec4 contEH   = vec4(float(withinY255(gCG, nE, XBRZ_SAME_M)), float(withinY255(gCA, nE, XBRZ_SAME_M)),
+                       float(withinY255(gCC, nE, XBRZ_SAME_M)), float(withinY255(gCI, nE, XBRZ_SAME_M)));
+  vec4 flatOutV = vec4(float(withinY255(gCG, nD, XBRZ_SAME_M)), float(withinY255(gCA, nB, XBRZ_SAME_M)),
+                       float(withinY255(gCC, nF, XBRZ_SAME_M)), float(withinY255(gCI, nH, XBRZ_SAME_M)));
+  vec4 contEV   = vec4(float(withinY255(gCC, nE, XBRZ_SAME_M)), float(withinY255(gCI, nE, XBRZ_SAME_M)),
+                       float(withinY255(gCG, nE, XBRZ_SAME_M)), float(withinY255(gCA, nE, XBRZ_SAME_M)));
+  arcH *= flatOutH * contEH;
+  arcV *= flatOutV * contEV;
+  return res + BIT_ARC45_H * arcH + BIT_ARC45_V * arcV;
+}
+
 void main()
 {
   gMaxI = ivec2(ORIG_SIZE.xy) - ivec2(1);
@@ -2167,7 +2213,9 @@ void main()
   TagXY txy = TagXY(false, vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
   res = tagArc45(res, txy);
   if (dot(cut4(res), vec4(1.0)) > 0.0) res = pruneIso45(res, pairSq, maxCornerSq);
-  res = tagArc21(res, vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M)))), txy);
+  vec4 samePair5 = vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))));
+  res = tagArc45Chord(res, samePair5, txy);
+  res = tagArc21(res, samePair5, txy);
 
   FRAG_OUT = res / 255.0;
 }

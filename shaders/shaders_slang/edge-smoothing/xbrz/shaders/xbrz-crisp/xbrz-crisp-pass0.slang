@@ -555,6 +555,8 @@ layout(set = 0, binding = 2) uniform sampler2D Source;
 #define BIT_TONE        32.0
 #define BIT_LONG3       32.0
 #define BIT_ARC45       32.0
+#define BIT_ARC45_H     128.0
+#define BIT_ARC45_V     160.0
 #define BIT_TOMB_ACTIVE 32.0
 #define BIT_ARC21       160.0
 #define BIT_STEEP       64.0
