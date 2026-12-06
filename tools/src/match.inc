@@ -190,7 +190,7 @@ vec4 promote21Cont(vec4 res, vec4 pairSq)
 }
 
 // ---- Phase 5: Precompute C1 curve tags (BIT_ARC45 & BIT_ARC21) once at 1x for zero-fetch pass1 ----
-vec4 tagCurvesPhase5(vec4 res, vec4 samePair)
+vec4 tagArc45(vec4 res)
 {
   vec4 c45 = cut4(res) * isLine45(res);
   if (dot(c45, vec4(1.0)) > 0.5)
@@ -206,6 +206,11 @@ vec4 tagCurvesPhase5(vec4 res, vec4 samePair)
     vec4 cont = lY + stY + lX.yzwx + shX.yzwx + lX + shX + lY.wxyz + stY.wxyz;
     res += BIT_ARC45 * c45 * vec4(lessThan(cont, vec4(0.5)));
   }
+  return res;
+}
+
+vec4 tagArc21(vec4 res, vec4 samePair)
+{
   vec4 is21Base = cut4(res) * FLAG(res, BIT_LINE) * (1.0 - FLAG(res, BIT_LONG3)) * (1.0 - FLAG(res, BIT_LONG4));
   vec4 c21Sh = is21Base * FLAG(res, BIT_SHALLOW) * (1.0 - FLAG(res, BIT_STEEP));
   vec4 c21St = is21Base * FLAG(res, BIT_STEEP)   * (1.0 - FLAG(res, BIT_SHALLOW));
@@ -251,7 +256,7 @@ void main()
     }
     vec4 res = floor(rawRes * 255.0 + 0.5);
     gHaveCardI = false; gHaveDiagI = false; gHaveDiagC = false;
-    FRAG_OUT = tagCurvesPhase5(res, vec4(0.0)) / 255.0;
+    FRAG_OUT = tagArc21(tagArc45(res), vec4(0.0)) / 255.0;
     return;
   }
   vec3 pD = P(-1.0, 0.0), pE = P(0.0, 0.0), pF = P(1.0, 0.0);
@@ -345,7 +350,7 @@ void main()
         vec4 fSec = FLAG(res, BIT_SEC);
         vec4 fPart = mix(vec4(gIB.z, gIF.w, gIH.x, gID.y), vec4(gID.z, gIB.w, gIF.x, gIH.y), fSec);
         vec4 fOther = mix(vec4(gID.z, gIB.w, gIF.x, gIH.y), vec4(gIB.z, gIF.w, gIH.x, gID.y), fSec);
-        res *= 1.0 - flip37 * (1.0 - cut4(fPart)) * (1.0 - drawsLine4(fOther));
+        res *= 1.0 - flip37 * (1.0 - cut4(fPart)) * (1.0 - cut4(fOther) * FLAG(fOther, BIT_LINE));
       }
     }
   }
@@ -486,7 +491,8 @@ void main()
     // 2:1 color-tunneling fix: if a 2:1 cut paints its long-edge neighbor (wY for SHALLOW, wX for STEEP)
     // while that neighbor's facing 2:1 cut overwrites the entire shared edge with a distinct third color
     // (diag) closer to our other corner leg, flip BIT_SEC so we join the stripe cleanly.
-    vec4 c21t = cut4(res) * FLAG(res, BIT_LINE) * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_SAME_M))));
+    vec4 c21t = cut4(res) * FLAG(res, BIT_LINE) * (1.0 - FLAG(res, BIT_LONG3)) * (1.0 - FLAG(res, BIT_LONG4))
+              * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_SAME_M))));
     vec4 rSecT = FLAG(res, BIT_SEC);
     vec4 tunSh = c21t * FLAG(res, BIT_SHALLOW) * (1.0 - FLAG(res, BIT_STEEP)) * rSecT;
     vec4 tunSt = c21t * FLAG(res, BIT_STEEP)   * (1.0 - FLAG(res, BIT_SHALLOW)) * (1.0 - rSecT);
@@ -495,8 +501,8 @@ void main()
       ensureCardInfo();
       vec4 wXt = vec4(gID.z, gIB.w, gIF.x, gIH.y);
       vec4 wYt = vec4(gIB.z, gIF.w, gIH.x, gID.y);
-      tunSh *= isShLine(wYt) * (1.0 - FLAG(wYt, BIT_SEC));
-      tunSt *= isStLine(wXt) * FLAG(wXt, BIT_SEC);
+      tunSh *= isShLine(wYt) * (1.0 - FLAG(wYt, BIT_LONG3)) * (1.0 - FLAG(wYt, BIT_LONG4)) * (1.0 - FLAG(wYt, BIT_SEC));
+      tunSt *= isStLine(wXt) * (1.0 - FLAG(wXt, BIT_LONG3)) * (1.0 - FLAG(wXt, BIT_LONG4)) * FLAG(wXt, BIT_SEC);
       if (dot(tunSh + tunSt, vec4(1.0)) > 0.5)
       {
         ensureDiagColor();
@@ -554,8 +560,9 @@ void main()
   if (dot(cut4(res), vec4(1.0)) > 0.0) res = pruneSolitaryNorm(res, pairSq, minCornerSq, minSideSq);
 
   // ---- Phase 5: Precompute C1 curve tags ----
-  res = tagCurvesPhase5(res, vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M)))));
+  res = tagArc45(res);
   if (dot(cut4(res), vec4(1.0)) > 0.0) res = pruneIso45(res, pairSq, maxCornerSq);
+  res = tagArc21(res, vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M)))));
 
   FRAG_OUT = res / 255.0;
 }

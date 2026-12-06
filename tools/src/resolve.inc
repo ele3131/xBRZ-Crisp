@@ -267,7 +267,7 @@ void main()
     {
       vec4 st1 = FLAG(info, 64.0), sh1 = FLAG(info, 16.0), ln1 = FLAG(info, 4.0);
       vec4 is21_1 = ln1 * abs(st1 - sh1);
-      vec4 oppWeak1 = weak * is21_1 * vec4(equal(blendResult.zwxy, vec4(1.0))) * is21_1.zwxy
+      vec4 oppWeak1 = weak * is21_1 * isCut(blendResult.zwxy) * (1.0 - weak.zwxy) * is21_1.zwxy
                     * vec4(equal(st1, st1.zwxy)) * vec4(equal(sh1, sh1.zwxy));
       if (dot(oppWeak1, vec4(1.0)) > 0.5)
       {
@@ -853,7 +853,7 @@ void main()
           vec4 twoCutBridge = vec4(isTwoCut) * (1.0 - oppLine)
                             * vec4(greaterThanEqual(dLOSq.zwxy, vec4(SQ255(XBRZ_SAME))))
                             * vec4(lessThan(4.0 * dMinCSq.zwxy, dMinCSq));
-          vec4 adjLine = cutB * line * vec4(lessThan(dLOSq, vec4(SQ255(XBRZ_SAME)))) * diagE;
+          vec4 adjLine = cutB * line * (1.0 - hook24) * vec4(lessThan(dLOSq, vec4(SQ255(XBRZ_SAME)))) * diagE;
           vec4 adjBridge = vec4(isTwoCut) * diagE * max(adjLine.yzwx, adjLine.wxyz);
           vec4 adjWeak = cutB * (1.0 - line) * vec4(greaterThanEqual(dLOSq, vec4(SQ255(XBRZ_SAME))));
           vec4 oW15 = vec4(iA.z, iC.w, iI.x, iG.y);

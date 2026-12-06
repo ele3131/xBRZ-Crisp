@@ -32,13 +32,11 @@ float sdCornerArc(float cpx, float cpy, float r)
 }
 
 // Exact C1 strictly convex parabola y(t) = 0.5 * (1 - t^2) for flat (m=0) -> 2:1 -> 45-deg (m=-1).
-// Clamped with straight 2:1 dLin so Cauchy-Schwarz early-out stays exact at all scales.
-float sdParab21(float cpx, float cpy, float dLin, vec2 sc, float scA)
+float sdParab21(float cpx, float cpy, vec2 sc, float scA)
 {
   float tv = clamp(cpx + 0.5, 0.0, 1.0);
   float yc = 0.5 * (1.0 - tv * tv);
-  float dp = (cpy - yc) * scA * inversesqrt((tv * sc.y) * (tv * sc.y) + sc.x * sc.x);
-  return min(dp, dLin);
+  return (cpy - yc) * scA * inversesqrt((tv * sc.y) * (tv * sc.y) + sc.x * sc.x);
 }
 //#crisp}
 
@@ -223,10 +221,23 @@ void main()
   }
 
   // Exact smoothstep(-INV_SQRT2, INV_SQRT2, d_raw): d is already multiplied by INV_SQRT2.
-  // Because sdCornerArc(px, py, r) * scArc <= d_lin and sdParab21 <= d_lin wherever d_lin <= -0.5,
-  // any corner already at t == 0 skips C1 curves bit-exactly.
+  // sdCornerArc * scArc <= d_lin always; for BIT_ARC21, dp > -0.5 implies d_lin > -1.0 at any aspect ratio.
   MP vec4 t = isCut * clamp(d + 0.5, 0.0, 1.0);
-  if (dot(t, vec4(1.0)) <= 1e-4)
+//#crisp{
+  MP vec4 isArc21 = vec4(0.0);
+  if (hasHiFlags)
+  {
+#if __VERSION__ >= 300
+    isArc21 = vec4(equal(iw & uvec4(164u), uvec4(164u)));
+#else
+    if (any(greaterThan(info, vec4(159.5))))
+      isArc21 = doLineBlend * FLAG(info, 32.0) * FLAG(info, 128.0);
+#endif
+  }
+  MP vec4 act21 = isArc21 * vec4(greaterThan(d, vec4(-1.0)));
+  if (dot(t + act21, vec4(1.0)) <= 1e-4)
+//#crisp}
+//#plain   if (dot(t, vec4(1.0)) <= 1e-4)
   {
     FRAG_OUT = vec4(P_CENTER, 1.0);
     return;
@@ -267,41 +278,28 @@ void main()
     }
     t = isCut * clamp(d + 0.5, 0.0, 1.0);
   }
-  if (hasHiFlags)
+  MP float n21 = dot(act21, vec4(1.0));
+  if (n21 > 0.0)
   {
-#if __VERSION__ >= 300
-    if (any(equal(iw & uvec4(164u), uvec4(164u))))
+    if (n21 < 1.5)
     {
-      MP vec4 act21 = vec4(greaterThan(t, vec4(0.0))) * vec4(equal(iw & uvec4(164u), uvec4(164u)));
-#else
-    if (any(greaterThan(info, vec4(159.5))))
-    {
-      MP vec4 act21 = vec4(greaterThan(t, vec4(0.0))) * doLineBlend * FLAG(info, 32.0) * FLAG(info, 128.0);
-#endif
-      MP float n21 = dot(act21, vec4(1.0));
-      if (n21 > 0.0)
-      {
-        if (n21 < 1.5)
-        {
-          bool isSh = dot(haveShallowLine, act21) > 0.5;
-          float cpx = dot(isSh ? px : py, act21);
-          float cpy = dot(isSh ? py : px, act21);
-          bool isH = dot(vec4(1.0, 0.0, 1.0, 0.0), act21) > 0.5;
-          vec2 sc = (isH == isSh) ? scale : scale.yx;
-          float d1 = sdParab21(cpx, cpy, dot(d, act21), sc, scArea);
-          d = mix(d, vec4(d1), act21);
-        }
-        else
-        {
-          vec2 sc_x = scale, sc_y = scale.yx;
-          if (act21.x > 0.5) d.x = haveShallowLine.x > 0.5 ? sdParab21(px.x, py.x, d.x, sc_x, scArea) : sdParab21(py.x, px.x, d.x, sc_y, scArea);
-          if (act21.y > 0.5) d.y = haveShallowLine.y > 0.5 ? sdParab21(px.y, py.y, d.y, sc_y, scArea) : sdParab21(py.y, px.y, d.y, sc_x, scArea);
-          if (act21.z > 0.5) d.z = haveShallowLine.z > 0.5 ? sdParab21(px.z, py.z, d.z, sc_x, scArea) : sdParab21(py.z, px.z, d.z, sc_y, scArea);
-          if (act21.w > 0.5) d.w = haveShallowLine.w > 0.5 ? sdParab21(px.w, py.w, d.w, sc_y, scArea) : sdParab21(py.w, px.w, d.w, sc_x, scArea);
-        }
-        t = isCut * clamp(d + 0.5, 0.0, 1.0);
-      }
+      bool isSh = dot(haveShallowLine, act21) > 0.5;
+      float cpx = dot(isSh ? px : py, act21);
+      float cpy = dot(isSh ? py : px, act21);
+      bool isH = dot(vec4(1.0, 0.0, 1.0, 0.0), act21) > 0.5;
+      vec2 sc = (isH == isSh) ? scale : scale.yx;
+      float d1 = sdParab21(cpx, cpy, sc, scArea);
+      d = mix(d, vec4(d1), act21);
     }
+    else
+    {
+      vec2 sc_x = scale, sc_y = scale.yx;
+      if (act21.x > 0.5) d.x = haveShallowLine.x > 0.5 ? sdParab21(px.x, py.x, sc_x, scArea) : sdParab21(py.x, px.x, sc_y, scArea);
+      if (act21.y > 0.5) d.y = haveShallowLine.y > 0.5 ? sdParab21(px.y, py.y, sc_y, scArea) : sdParab21(py.y, px.y, sc_x, scArea);
+      if (act21.z > 0.5) d.z = haveShallowLine.z > 0.5 ? sdParab21(px.z, py.z, sc_x, scArea) : sdParab21(py.z, px.z, sc_y, scArea);
+      if (act21.w > 0.5) d.w = haveShallowLine.w > 0.5 ? sdParab21(px.w, py.w, sc_y, scArea) : sdParab21(py.w, px.w, sc_x, scArea);
+    }
+    t = isCut * clamp(d + 0.5, 0.0, 1.0);
   }
 //#crisp}
   MP vec4 ratios = t * t * (3.0 - 2.0 * t);

@@ -298,16 +298,16 @@ bool dot40(vec2 n, vec3 c, vec3 K)
   if (withinY255(c, q, XBRZ_DOT40)) return false;
   bool qk = withinY255(q, K, XBRZ_DOTK40);
   if (!qk && q.x <= lk) return false;
-  float nc = 0.0;
-  vec3 u0 = q, u1 = q, u2 = q;
+  float nc = 1.0;
+  vec3 u0 = K, u1 = K, u2 = K;
   bool prev = qk;
   for (int i = 0; i < 8; i++)
   {
     vec3 p = i == 7 ? q : at3x3(n + r[i]);
     if (i < 7 && withinY255(c, p, XBRZ_DOT40)) return false;
     bool k = i == 7 ? qk : withinY255(p, K, XBRZ_DOTK40);
-    bool fresh = nc < 0.5 || (!withinY255(p, u0, XBRZ_DOTK40) && (nc < 1.5 || !withinY255(p, u1, XBRZ_DOTK40)) && (nc < 2.5 || !withinY255(p, u2, XBRZ_DOTK40)));
-    if (fresh) { if (nc > 2.5) return false; if (nc < 0.5) u0 = p; else if (nc < 1.5) u1 = p; else u2 = p; nc += 1.0; }
+    bool fresh = !k && (nc < 1.5 || !withinY255(p, u1, XBRZ_DOTK40)) && (nc < 2.5 || !withinY255(p, u2, XBRZ_DOTK40));
+    if (fresh) { if (nc > 2.5) return false; if (nc < 1.5) u1 = p; else u2 = p; nc += 1.0; }
     if (k && !prev) g += 1.0;
     if (!k && p.x <= lk) return false;
     prev = k;
