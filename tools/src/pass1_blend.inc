@@ -1,7 +1,6 @@
   {
-    MP vec4 om = 1.0 - ratios;
-    MP float keepE = (om.x * om.y) * (om.z * om.w);
     MP float maxR = max(max(ratios.x, ratios.y), max(ratios.z, ratios.w));
+    MP float keepE = 1.0 - maxR;
     MP vec4 w = ratios;
     MP float sumW = sumR;
     if (sumR > maxR + 1e-4)

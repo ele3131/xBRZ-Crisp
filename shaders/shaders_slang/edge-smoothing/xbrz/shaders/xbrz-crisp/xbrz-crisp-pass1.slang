@@ -119,15 +119,23 @@ const float INV_SQRT2 = 0.7071067811865475;
 
 // Exact C1 signed distance to the corner chip outside a quarter-circle of radius r
 // centered at (c, c) where c = 0.5 - r, tangent to y = 0.5 at (c, 0.5) and x = 0.5 at (0.5, c).
-// Branchless single-sqrt algebraic identity: exact D4-symmetric in (cpx, cpy) with zero AA bleed along flat walls.
-float sdCornerArc(float cpx, float cpy, float r)
+// Exact D4-symmetric anisotropic scaling into output-pixel space (sc.x, sc.y) with zero AA bleed along flat walls.
+float sdCornerArc(float cpx, float cpy, float r, vec2 sc, float scA)
 {
   float c = 0.5 - r;
   float dx = cpx - c, dy = cpy - c;
   float u = min(dx, dy);
   float p = step(0.0, u);
   float vy = max(cpx, cpy) - mix(0.5, c, p);
-  return (2.0 * p - 1.0) * sqrt(u * u + vy * vy) - p * r;
+  float len = sqrt(u * u + vy * vy);
+  float dSrc = (2.0 * p - 1.0) * len - p * r;
+  float nx = mix(step(dy, dx), dx, p);
+  float ny = mix(step(dx, dy), dy, p);
+  float gx = nx * sc.y, gy = ny * sc.x;
+  float g2 = gx * gx + gy * gy;
+  float nLen = p > 0.5 ? len : (dx == dy ? 1.4142135623730951 : 1.0);
+  float invG = g2 > 1e-8 ? nLen * inversesqrt(g2) : 1.0 / max(sc.x, sc.y);
+  return dSrc * (scA * 1.4142135623730951) * invG;
 }
 
 // Exact C1 strictly convex parabola y(t) = 0.5 * (1 - t^2) for flat (m=0) -> 2:1 -> 45-deg (m=-1).
@@ -202,9 +210,8 @@ void main()
       MP vec4 secondPix = FLAG(info45, BIT_SEC);
 #endif
   {
-    MP vec4 om = 1.0 - ratios;
-    MP float keepE = (om.x * om.y) * (om.z * om.w);
     MP float maxR = max(max(ratios.x, ratios.y), max(ratios.z, ratios.w));
+    MP float keepE = 1.0 - maxR;
     MP vec4 w = ratios;
     MP float sumW = sumR;
     if (sumR > maxR + 1e-4)
@@ -360,19 +367,21 @@ void main()
   MP float nArc = dot(actArc, vec4(1.0));
   if (nArc > 0.0)
   {
-    float scArc = scK.x * 1.4142135623730951;
     MP vec4 rArc = mix(mix(vec4(1.0 - INV_SQRT2), vec4(1.0 - INV_SQRT2 * (1.0 + XBRZ_TIPK)), isTip), vec4(0.5), act45);
     if (nArc < 1.5)
     {
-      float d1 = sdCornerArc(dot(px, actArc), dot(py, actArc), dot(rArc, actArc)) * scArc;
+      bool isH = dot(vec4(1.0, 0.0, 1.0, 0.0), actArc) > 0.5;
+      vec2 sc = isH ? scale : scale.yx;
+      float d1 = sdCornerArc(dot(px, actArc), dot(py, actArc), dot(rArc, actArc), sc, scArea);
       d = mix(d, vec4(d1), actArc);
     }
     else
     {
-      if (actArc.x > 0.5) d.x = sdCornerArc(px.x, py.x, rArc.x) * scArc;
-      if (actArc.y > 0.5) d.y = sdCornerArc(px.y, py.y, rArc.y) * scArc;
-      if (actArc.z > 0.5) d.z = sdCornerArc(px.z, py.z, rArc.z) * scArc;
-      if (actArc.w > 0.5) d.w = sdCornerArc(px.w, py.w, rArc.w) * scArc;
+      vec2 sc_x = scale, sc_y = scale.yx;
+      if (actArc.x > 0.5) d.x = sdCornerArc(px.x, py.x, rArc.x, sc_x, scArea);
+      if (actArc.y > 0.5) d.y = sdCornerArc(px.y, py.y, rArc.y, sc_y, scArea);
+      if (actArc.z > 0.5) d.z = sdCornerArc(px.z, py.z, rArc.z, sc_x, scArea);
+      if (actArc.w > 0.5) d.w = sdCornerArc(px.w, py.w, rArc.w, sc_y, scArea);
     }
     t = isCut * clamp(d + 0.5, 0.0, 1.0);
   }
@@ -416,9 +425,8 @@ void main()
   MP vec4 secondPix = FLAG(info, BIT_SEC);
 #endif
   {
-    MP vec4 om = 1.0 - ratios;
-    MP float keepE = (om.x * om.y) * (om.z * om.w);
     MP float maxR = max(max(ratios.x, ratios.y), max(ratios.z, ratios.w));
+    MP float keepE = 1.0 - maxR;
     MP vec4 w = ratios;
     MP float sumW = sumR;
     if (sumR > maxR + 1e-4)
