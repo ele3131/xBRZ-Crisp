@@ -161,33 +161,6 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
 }
 
 
-// Rule 26e: drop a 45 deg line cutting a straight 2px light sclera E tucked inside two orthogonal uncut dark bars
-vec4 applyRule26e(vec4 res, vec4 pairSq, vec4 minCornerSq)
-{
-  vec4 eyeC = cut4(res) * rIsLine45(res) * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_JUNC4))))
-            * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(60.0))));
-  if (dot(eyeC, vec4(1.0)) <= 0.5) return res;
-  vec4 secM = FLAG(res, BIT_SEC);
-  vec4 dropEye = vec4(0.0);
-  for (int k = 0; k < 4; k++)
-  {
-    vec2 c = cornerOff(k);
-    vec4 m = vtxCorner(c);
-    if (dot(eyeC, m) < 0.5) continue;
-    vec2 pOff, qOff;
-    paintPairOffsets(k, c, dot(secM, m) > 0.5, pOff, qOff);
-    vec3 Pc = cardColor(pOff), Qc = cardColor(qOff);
-    if (max(Pc.x, Qc.x) <= nE.x - 0.15
-        && withinY255(nE, cardColor(-qOff), XBRZ_SAME_M) && !withinY255(nE, cardColor(-pOff), XBRZ_SAME_M)
-        && withinY255(Qc, diagColor(c), XBRZ_SAME_M) && withinY255(Pc, diagColor(pOff - qOff), XBRZ_SAME_M)
-        && dot(cut4(cardInfo(pOff)), vec4(1.0)) < 0.5
-        && dot(cut4(cardInfo(qOff)), vec4(1.0)) < 0.5
-        && dot(cut4(diagInfo(c)), vec4(1.0)) < 0.5)
-      dropEye += m;
-  }
-  return res * (1.0 - min(dropEye, vec4(1.0)));
-}
-
 // Rule 26f: upgrade a 45 deg line on a high-contrast (>= 100) gradient edge to 2:1 when partner at extOff matches
 vec4 applyRule26f(vec4 res, vec4 pairSq, vec4 minCornerSq)
 {
@@ -221,41 +194,4 @@ vec4 applyRule26f(vec4 res, vec4 pairSq, vec4 minCornerSq)
     if (addBit > 0.5) add26f += m * addBit;
   }
   return res + add26f;
-}
-
-// Rule 26c: dark low-chroma outline leaking a lighter off-ramp color across a > 100 YCbCr flat wall
-vec4 applyRule26c(vec4 res, vec4 pairSq)
-{
-  vec4 wallLn = cut4(res) * FLAG(res, BIT_LINE) * vec4(greaterThan(pairSq, vec4(SQ255(100.0))));
-  if (dot(wallLn, vec4(1.0)) <= 0.5) return res;
-  vec4 secM = FLAG(res, BIT_SEC);
-  vec4 sqW = vec4(0.0);
-  for (int k = 0; k < 4; k++)
-  {
-    vec2 c = cornerOff(k);
-    vec4 m = vtxCorner(c);
-    if (dot(wallLn, m) < 0.5) continue;
-    vec4 oppM = vtxCorner(-c);
-    if (BLEND(dot(diagInfo(c), oppM)) > 0.5) continue;
-    vec2 pOff, qOff;
-    paintPairOffsets(k, c, dot(secM, m) > 0.5, pOff, qOff);
-    vec3 Pc = cardColor(pOff), Qc = cardColor(qOff);
-    if (Pc.x < nE.x + 0.10) continue;
-    float qw = dot(cardInfo(qOff), oppM);
-    if (BLEND(qw) < 0.5 || FLAG(qw, BIT_LINE) < 0.5) continue;
-    vec4 rPc = cardInfo(pOff);
-    if (dot(cut4(rPc) * FLAG(rPc, BIT_LINE), vec4(1.0)) > 0.5) continue;
-    if (distSqY(Qc, diagColor(c)) >= SQ255(XBRZ_SAME_M)) continue;
-    vec3 dQP = diagColor(qOff - pOff), dPQ = diagColor(pOff - qOff);
-    if (!withinY255(nE, dQP, XBRZ_SAME_M)) continue;
-    vec3 eqV = Qc - nE;
-    float tP = clamp(dot(Pc - nE, eqV) / max(dot(eqV, eqV), SAFE_EPS), 0.0, 1.0);
-    vec3 perpV = Pc - (nE + tP * eqV);
-    if (dot(perpV, perpV) < SQ255(24.0)) continue;
-    if (distSqY(Pc, dQP) < SQ255(XBRZ_JUNC4) || distSqY(Pc, dPQ) < SQ255(XBRZ_JUNC4)) continue;
-    if (withinY255(Pc, at3(2.0 * pOff), XBRZ_SAME_M)) continue;
-    if (!withinY255(Qc, at3(2.0 * qOff), XBRZ_SAME_M)) continue;
-    sqW += m;
-  }
-  return res * (1.0 - min(sqW, vec4(1.0)));
 }

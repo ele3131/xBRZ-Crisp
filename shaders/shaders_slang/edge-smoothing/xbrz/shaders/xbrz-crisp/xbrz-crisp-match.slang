@@ -964,21 +964,25 @@ bool keptWholeCached(vec2 n, inout vec4 kwCache)
 #define XBRZ_STEP38 0.5
 vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
 {
+  vec4 cRes = cut4(res);
   vec4 is45_38 = rIsLine45(res);
   vec4 is21_38 = FLAG(res, BIT_LINE) * abs(FLAG(res, BIT_SHALLOW) - FLAG(res, BIT_STEEP))
                * vec4(equal(FLAG(res, BIT_LONG3) + FLAG(res, BIT_LONG4), vec4(0.0)));
-  vec4 jm = cut4(res) * vec4(lessThan(FLAG(res, BIT_SHALLOW) + FLAG(res, BIT_STEEP), vec4(0.5)))
+  vec4 jm = cRes * vec4(lessThan(FLAG(res, BIT_SHALLOW) + FLAG(res, BIT_STEEP), vec4(0.5)))
           * vec4(greaterThan(minCornerSq, vec4(SQ255(XBRZ_JUNC4))))
           * vec4(greaterThan(pairSq, vec4(SQ255(XBRZ_JUNC4))));
-  vec4 jmL90 = cut4(res) * is45_38
+  vec4 jmEye = cRes * is45_38
              * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_JUNC4))))
-             * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(64.0))));
-  vec4 jm45 = cut4(res) * is45_38 * vec4(greaterThanEqual(pairSq, vec4(SQ255(40.0))));
-  vec4 jm21 = cut4(res) * is21_38 * vec4(greaterThan(pairSq, vec4(SQ255(XBRZ_JUNC4))));
-  if (dot(max(max(jm, jmL90), max(jm45, jm21)), vec4(1.0)) < 0.5) return res;
+             * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(60.0))));
+  vec4 jmL90 = jmEye * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(64.0))));
+  vec4 jm45 = cRes * is45_38 * vec4(greaterThanEqual(pairSq, vec4(SQ255(40.0))));
+  vec4 jm21 = cRes * is21_38 * vec4(greaterThan(pairSq, vec4(SQ255(XBRZ_JUNC4))));
+  vec4 jmWall = float(nE.x <= 0.30 && dot(nE.yz, nE.yz) < SQ255(50.0)) * cRes * FLAG(res, BIT_LINE)
+              * vec4(greaterThan(pairSq, vec4(SQ255(100.0))));
+  if (dot(max(max(jm, jmWall), max(max(jmEye, jm45), jm21)), vec4(1.0)) < 0.5) return res;
   ensureCardInfo();
-  jmL90 *= gNoCardVtx; jm45 *= gNoCardVtx; jm21 *= gNoCardVtx;
-  if (dot(max(max(jm, jmL90), max(jm45, jm21)), vec4(1.0)) < 0.5) return res;
+  jmEye *= gNoCardVtx; jmL90 *= gNoCardVtx; jm45 *= gNoCardVtx; jm21 *= gNoCardVtx;
+  if (dot(max(max(jm, jmWall), max(max(jmEye, jm45), jm21)), vec4(1.0)) < 0.5) return res;
   ensureDiagInfo();
   ensureDiagColor();
   vec4 kwCache = vec4(-1.0);
@@ -988,16 +992,68 @@ vec4 junc4(vec4 res, vec4 w0, vec4 pairSq, vec4 minCornerSq)
     vec2 c = cornerOff(i);
     vec4 m = vtxCorner(c);
     bool doJm = dot(jm, m) >= 0.5;
+    bool doEye = dot(jmEye, m) >= 0.5;
     bool doL90 = dot(jmL90, m) >= 0.5;
     bool do45 = dot(jm45, m) >= 0.5;
     bool do21 = dot(jm21, m) >= 0.5;
-    if (!doJm && !doL90 && !do45 && !do21) continue;
+    bool doWall = dot(jmWall, m) >= 0.5;
+    if (!doJm && !doEye && !doL90 && !do45 && !do21 && !doWall) continue;
     vec3 Ch = c.x > 0.0 ? nF : nD, Cv = c.y > 0.0 ? nH : nB;
     vec3 X = diagColor(c);
     float dEXSq = distSqY(E, X), dChXSq = distSqY(Ch, X), dCvXSq = distSqY(Cv, X);
     float dXMinSq = min(dEXSq, min(dChXSq, dCvXSq));
-    float wx = dot(diagInfo(c), vtxCorner(-c));
+    vec4 oppM = vtxCorner(-c);
+    float wx = dot(diagInfo(c), oppM);
     float wc = dot(res, m);
+    // Rule 26e: 45-deg line cutting a straight 2px light sclera E tucked inside two orthogonal uncut dark bars
+    if (doEye && BLEND(wx) < 0.5)
+    {
+      vec2 pOff, qOff;
+      paintPairOffsets(i, c, FLAG(wc, BIT_SEC) > 0.5, pOff, qOff);
+      vec3 Pc = cardColor(pOff), Qc = cardColor(qOff);
+      if (max(Pc.x, Qc.x) <= E.x - 0.15
+          && withinY255(E, cardColor(-qOff), XBRZ_SAME_M) && !withinY255(E, cardColor(-pOff), XBRZ_SAME_M)
+          && withinY255(Qc, X, XBRZ_SAME_M) && withinY255(Pc, diagColor(pOff - qOff), XBRZ_SAME_M)
+          && dot(cut4(cardInfo(pOff)), vec4(1.0)) < 0.5
+          && dot(cut4(cardInfo(qOff)), vec4(1.0)) < 0.5
+          && dot(cut4(diagInfo(c)), vec4(1.0)) < 0.5)
+      {
+        res = mix(res, vec4(0.0), m);
+        continue;
+      }
+    }
+    // Rule 26c: dark low-chroma outline leaking a lighter off-ramp color across a > 100 YCbCr flat wall
+    if (doWall && BLEND(wx) < 0.5)
+    {
+      vec2 pOff, qOff;
+      paintPairOffsets(i, c, FLAG(wc, BIT_SEC) > 0.5, pOff, qOff);
+      vec3 Pc = cardColor(pOff), Qc = cardColor(qOff);
+      if (Pc.x >= E.x + 0.10)
+      {
+        float qw = dot(cardInfo(qOff), oppM);
+        vec4 rPc = cardInfo(pOff);
+        if (BLEND(qw) > 0.5 && FLAG(qw, BIT_LINE) > 0.5
+            && dot(cut4(rPc) * FLAG(rPc, BIT_LINE), vec4(1.0)) <= 0.5
+            && distSqY(Qc, X) < SQ255(XBRZ_SAME_M))
+        {
+          vec3 dQP = diagColor(qOff - pOff), dPQ = diagColor(pOff - qOff);
+          if (withinY255(E, dQP, XBRZ_SAME_M))
+          {
+            vec3 eqV = Qc - E;
+            float tP = clamp(dot(Pc - E, eqV) / max(dot(eqV, eqV), SAFE_EPS), 0.0, 1.0);
+            vec3 perpV = Pc - (E + tP * eqV);
+            if (dot(perpV, perpV) >= SQ255(24.0)
+                && distSqY(Pc, dQP) >= SQ255(XBRZ_JUNC4) && distSqY(Pc, dPQ) >= SQ255(XBRZ_JUNC4)
+                && !withinY255(Pc, at3(2.0 * pOff), XBRZ_SAME_M)
+                && withinY255(Qc, at3(2.0 * qOff), XBRZ_SAME_M))
+            {
+              res = mix(res, vec4(0.0), m);
+              continue;
+            }
+          }
+        }
+      }
+    }
     float wd1 = dot(diagInfo(vec2(c.x, -c.y)), m);
     float wd2 = dot(diagInfo(vec2(-c.x, c.y)), m);
     bool noDiagLine = !(BLEND(wd1) > 0.5 && FLAG(wd1, BIT_LINE) > 0.5)
@@ -1493,33 +1549,6 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
 }
 
 
-// Rule 26e: drop a 45 deg line cutting a straight 2px light sclera E tucked inside two orthogonal uncut dark bars
-vec4 applyRule26e(vec4 res, vec4 pairSq, vec4 minCornerSq)
-{
-  vec4 eyeC = cut4(res) * rIsLine45(res) * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_JUNC4))))
-            * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(60.0))));
-  if (dot(eyeC, vec4(1.0)) <= 0.5) return res;
-  vec4 secM = FLAG(res, BIT_SEC);
-  vec4 dropEye = vec4(0.0);
-  for (int k = 0; k < 4; k++)
-  {
-    vec2 c = cornerOff(k);
-    vec4 m = vtxCorner(c);
-    if (dot(eyeC, m) < 0.5) continue;
-    vec2 pOff, qOff;
-    paintPairOffsets(k, c, dot(secM, m) > 0.5, pOff, qOff);
-    vec3 Pc = cardColor(pOff), Qc = cardColor(qOff);
-    if (max(Pc.x, Qc.x) <= nE.x - 0.15
-        && withinY255(nE, cardColor(-qOff), XBRZ_SAME_M) && !withinY255(nE, cardColor(-pOff), XBRZ_SAME_M)
-        && withinY255(Qc, diagColor(c), XBRZ_SAME_M) && withinY255(Pc, diagColor(pOff - qOff), XBRZ_SAME_M)
-        && dot(cut4(cardInfo(pOff)), vec4(1.0)) < 0.5
-        && dot(cut4(cardInfo(qOff)), vec4(1.0)) < 0.5
-        && dot(cut4(diagInfo(c)), vec4(1.0)) < 0.5)
-      dropEye += m;
-  }
-  return res * (1.0 - min(dropEye, vec4(1.0)));
-}
-
 // Rule 26f: upgrade a 45 deg line on a high-contrast (>= 100) gradient edge to 2:1 when partner at extOff matches
 vec4 applyRule26f(vec4 res, vec4 pairSq, vec4 minCornerSq)
 {
@@ -1553,43 +1582,6 @@ vec4 applyRule26f(vec4 res, vec4 pairSq, vec4 minCornerSq)
     if (addBit > 0.5) add26f += m * addBit;
   }
   return res + add26f;
-}
-
-// Rule 26c: dark low-chroma outline leaking a lighter off-ramp color across a > 100 YCbCr flat wall
-vec4 applyRule26c(vec4 res, vec4 pairSq)
-{
-  vec4 wallLn = cut4(res) * FLAG(res, BIT_LINE) * vec4(greaterThan(pairSq, vec4(SQ255(100.0))));
-  if (dot(wallLn, vec4(1.0)) <= 0.5) return res;
-  vec4 secM = FLAG(res, BIT_SEC);
-  vec4 sqW = vec4(0.0);
-  for (int k = 0; k < 4; k++)
-  {
-    vec2 c = cornerOff(k);
-    vec4 m = vtxCorner(c);
-    if (dot(wallLn, m) < 0.5) continue;
-    vec4 oppM = vtxCorner(-c);
-    if (BLEND(dot(diagInfo(c), oppM)) > 0.5) continue;
-    vec2 pOff, qOff;
-    paintPairOffsets(k, c, dot(secM, m) > 0.5, pOff, qOff);
-    vec3 Pc = cardColor(pOff), Qc = cardColor(qOff);
-    if (Pc.x < nE.x + 0.10) continue;
-    float qw = dot(cardInfo(qOff), oppM);
-    if (BLEND(qw) < 0.5 || FLAG(qw, BIT_LINE) < 0.5) continue;
-    vec4 rPc = cardInfo(pOff);
-    if (dot(cut4(rPc) * FLAG(rPc, BIT_LINE), vec4(1.0)) > 0.5) continue;
-    if (distSqY(Qc, diagColor(c)) >= SQ255(XBRZ_SAME_M)) continue;
-    vec3 dQP = diagColor(qOff - pOff), dPQ = diagColor(pOff - qOff);
-    if (!withinY255(nE, dQP, XBRZ_SAME_M)) continue;
-    vec3 eqV = Qc - nE;
-    float tP = clamp(dot(Pc - nE, eqV) / max(dot(eqV, eqV), SAFE_EPS), 0.0, 1.0);
-    vec3 perpV = Pc - (nE + tP * eqV);
-    if (dot(perpV, perpV) < SQ255(24.0)) continue;
-    if (distSqY(Pc, dQP) < SQ255(XBRZ_JUNC4) || distSqY(Pc, dPQ) < SQ255(XBRZ_JUNC4)) continue;
-    if (withinY255(Pc, at3(2.0 * pOff), XBRZ_SAME_M)) continue;
-    if (!withinY255(Qc, at3(2.0 * qOff), XBRZ_SAME_M)) continue;
-    sqW += m;
-  }
-  return res * (1.0 - min(sqW, vec4(1.0)));
 }
 // ============================================================================================
 // Match pass — Rule 28 post-resolve completion & Rule 28b
@@ -1840,8 +1832,6 @@ void main()
     res = applyRule26f(res, pairSq, minCornerSq);
     res = applyRule26b(res, pairSq, minCornerSq, maxCornerSq);
     res = applyRule28Match(res, pairSq);
-    res = applyRule26e(res, pairSq, minCornerSq);
-    if (nE.x <= 0.30 && dot(nE.yz, nE.yz) < SQ255(50.0)) res = applyRule26c(res, pairSq);
     if (dot(cut4(res), vec4(1.0)) > 0.0) res = junc4(res, w0, pairSq, minCornerSq);
     if (dot(cut4(res), vec4(1.0)) > 0.0)
     {
@@ -1882,82 +1872,86 @@ void main()
   // ---- Phase 3: Orphan Corner Promotion, Collinear 2:1 Continuity, Unified 2:1 Downgrades & Lone-Pixel Apex (41, 26d+48a+48b, 41b/c) ----
   if (dot(cut4(res), vec4(1.0)) > 0.0)
   {
-    vec4 lostAdj = (cut4(w0) * (1.0 - cut4(res))).wxyz + (cut4(w0) * (1.0 - cut4(res))).yzwx;
-    vec4 curAdj  = cut4(res).wxyz + cut4(res).yzwx;
-    vec4 orphP = vec4(equal(BLEND(res), vec4(1.0))) * (1.0 - FLAG(res, BIT_LINE)) * (1.0 - FLAG(w0, BIT_LINE))
-               * vec4(greaterThan(lostAdj, vec4(0.5))) * vec4(lessThan(curAdj, vec4(0.5)))
-               * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))))
-               * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(64.0))))
-               * float(nE.x <= 0.65)
-               * max(vec4(float(!loneE || nE.x < 0.15)), cut4(res).zwxy);
-    if (dot(orphP, vec4(1.0)) > 0.5)
+    vec4 stubBase = vec4(equal(BLEND(res), vec4(1.0))) * (1.0 - FLAG(res, BIT_LINE))
+                  * (1.0 - FLAG(w0, BIT_LINE))
+                  * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))))
+                  * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(64.0))));
+    if (dot(stubBase, vec4(1.0)) > 0.5)
     {
-      ensureCardInfo();
-      ensureDiagInfo();
-      vec4 wDo = diagOpp(gIA, gIC, gIG, gII);
-      vec4 hasSh21 = max(isShLine(cardOppH(gIB, gID, gIF, gIH)),
-                         max(isShLine(wDo), isShLine(cardSameV(gIB, gID, gIF, gIH))));
-      vec4 hasSt21 = max(isStLine(cardOppV(gIB, gID, gIF, gIH)),
-                         max(isStLine(wDo), isStLine(cardSameH(gIB, gID, gIF, gIH))));
-      vec4 orph21 = orphP * max(hasSh21, hasSt21);
-      if (dot(orph21, vec4(1.0)) > 0.5)
+      vec4 cRes = cut4(res);
+      vec4 lostC = cut4(w0) * (1.0 - cRes);
+      vec4 lostAdj = lostC.wxyz + lostC.yzwx;
+      vec4 curAdj  = cRes.wxyz + cRes.yzwx;
+      vec4 orphP = stubBase
+                 * vec4(greaterThan(lostAdj, vec4(0.5))) * vec4(lessThan(curAdj, vec4(0.5)))
+                 * float(nE.x <= 0.65)
+                 * max(vec4(float(!loneE || nE.x < 0.15)), cRes.zwxy);
+      vec4 adj0 = cut4(res0).wxyz + cut4(res0).yzwx;
+      vec4 diag45Stub = stubBase * vec4(lessThan(adj0, vec4(0.5)));
+      if (dot(max(orphP, diag45Stub), vec4(1.0)) > 0.5)
       {
-        vec3 cA = nE, cC = nE, cG = nE, cI = nE;
-        if (orph21.x + orph21.z > 0.5) { cC = diagColor(vec2( 1.0, -1.0)); cG = diagColor(vec2(-1.0,  1.0)); }
-        if (orph21.y + orph21.w > 0.5) { cA = diagColor(vec2(-1.0, -1.0)); cI = diagColor(vec2( 1.0,  1.0)); }
-        vec4 dShSq = vec4(distSqY(nD, cC), distSqY(nB, cI), distSqY(nF, cG), distSqY(nH, cA));
-        vec4 dStSq = vec4(distSqY(nB, cG), distSqY(nF, cA), distSqY(nH, cC), distSqY(nD, cI));
-        vec4 okSh = orphP * hasSh21 * vec4(float(nE != cC && nF != cC), float(nE != cI && nH != cI),
-                                           float(nE != cG && nD != cG), float(nE != cA && nB != cA))
-                  * vec4(lessThanEqual(10.24 * dShSq, dStSq));
-        vec4 okSt = orphP * hasSt21 * vec4(float(nE != cG && nH != cG), float(nE != cA && nD != cA),
-                                           float(nE != cC && nB != cC), float(nE != cI && nF != cI))
-                  * vec4(lessThanEqual(10.24 * dStSq, dShSq));
-        vec4 pSh = okSh * (1.0 - okSt), pSt = okSt * (1.0 - okSh);
-        if (loneE && nE.x >= 0.15) { pSh *= pSh.zwxy; pSt *= pSt.zwxy; }
-        res += BIT_LINE * (pSh + pSt) + BIT_SHALLOW * pSh + BIT_STEEP * pSt;
-      }
-    }
-    // Phase 3b: Same-color 45-deg diagonal continuation on lone-pixel-suppressed stubs
-    vec4 adj0 = cut4(res0).wxyz + cut4(res0).yzwx;
-    vec4 diag45Stub = vec4(equal(BLEND(res), vec4(1.0))) * (1.0 - FLAG(res, BIT_LINE))
-                    * (1.0 - FLAG(w0, BIT_LINE))
-                    * vec4(lessThan(adj0, vec4(0.5)))
-                    * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))))
-                    * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(64.0))));
-    if (dot(diag45Stub, vec4(1.0)) > 0.5)
-    {
-      ensureCardInfo();
-      ensureDiagInfo();
-      vec4 wDA1 = vec4(gIG.x, gIA.y, gIC.z, gII.w);
-      vec4 wDA2 = vec4(gIC.x, gII.y, gIG.z, gIA.w);
-      vec4 wCO1 = cardOppH(gIB, gID, gIF, gIH);
-      vec4 wCO2 = cardOppV(gIB, gID, gIF, gIH);
-      vec4 ok1 = diag45Stub * cut4(wDA1) * rIsLine45(wDA1) * cut4(wCO1) * rIsLine45(wCO1);
-      vec4 ok2 = diag45Stub * cut4(wDA2) * rIsLine45(wDA2) * cut4(wCO2) * rIsLine45(wCO2);
-      if (dot(max(ok1, ok2), vec4(1.0)) > 0.5)
-      {
-        ensureDiagColor();
-        float notDot = float(minSideSq < SQ255(60.0)
-                          || min(min(distSqY(nE, gCA), distSqY(nE, gCC)),
-                                 min(distSqY(nE, gCI), distSqY(nE, gCG))) < SQ255(XBRZ_SAME_M));
-        if (notDot > 0.5)
+        ensureCardInfo();
+        ensureDiagInfo();
+        vec4 wCO1 = cardOppH(gIB, gID, gIF, gIH);
+        vec4 wCO2 = cardOppV(gIB, gID, gIF, gIH);
+        if (dot(orphP, vec4(1.0)) > 0.5)
         {
-          vec4 dDCSq = min(vec4(distSqY(gCA, nD), distSqY(gCC, nB), distSqY(gCI, nF), distSqY(gCG, nH)),
-                           vec4(distSqY(gCA, nB), distSqY(gCC, nF), distSqY(gCI, nH), distSqY(gCG, nD)));
-          vec4 notL = vec4(greaterThanEqual(dDCSq, vec4(SQ255(30.0))));
-          ok1 *= notL;
-          ok2 *= notL;
-          vec4 prom45 = vec4(0.0);
-          if (ok1.x > 0.5 && distSqY(nD, toYCbCr(P(-2.0,  1.0))) < SQ255(XBRZ_SAME_M)) prom45.x = 1.0;
-          if (prom45.x < 0.5 && ok2.x > 0.5 && distSqY(nB, toYCbCr(P( 1.0, -2.0))) < SQ255(XBRZ_SAME_M)) prom45.x = 1.0;
-          if (ok1.y > 0.5 && distSqY(nB, toYCbCr(P(-1.0, -2.0))) < SQ255(XBRZ_SAME_M)) prom45.y = 1.0;
-          if (prom45.y < 0.5 && ok2.y > 0.5 && distSqY(nF, toYCbCr(P( 2.0,  1.0))) < SQ255(XBRZ_SAME_M)) prom45.y = 1.0;
-          if (ok1.z > 0.5 && distSqY(nF, toYCbCr(P( 2.0, -1.0))) < SQ255(XBRZ_SAME_M)) prom45.z = 1.0;
-          if (prom45.z < 0.5 && ok2.z > 0.5 && distSqY(nH, toYCbCr(P(-1.0,  2.0))) < SQ255(XBRZ_SAME_M)) prom45.z = 1.0;
-          if (ok1.w > 0.5 && distSqY(nH, toYCbCr(P( 1.0,  2.0))) < SQ255(XBRZ_SAME_M)) prom45.w = 1.0;
-          if (prom45.w < 0.5 && ok2.w > 0.5 && distSqY(nD, toYCbCr(P(-2.0, -1.0))) < SQ255(XBRZ_SAME_M)) prom45.w = 1.0;
-          res += BIT_LINE * prom45;
+          vec4 wDo = diagOpp(gIA, gIC, gIG, gII);
+          vec4 hasSh21 = max(isShLine(wCO1), max(isShLine(wDo), isShLine(cardSameV(gIB, gID, gIF, gIH))));
+          vec4 hasSt21 = max(isStLine(wCO2), max(isStLine(wDo), isStLine(cardSameH(gIB, gID, gIF, gIH))));
+          vec4 orph21 = orphP * max(hasSh21, hasSt21);
+          if (dot(orph21, vec4(1.0)) > 0.5)
+          {
+            vec3 cA = nE, cC = nE, cG = nE, cI = nE;
+            if (orph21.x + orph21.z > 0.5) { cC = diagColor(vec2( 1.0, -1.0)); cG = diagColor(vec2(-1.0,  1.0)); }
+            if (orph21.y + orph21.w > 0.5) { cA = diagColor(vec2(-1.0, -1.0)); cI = diagColor(vec2( 1.0,  1.0)); }
+            vec4 dShSq = vec4(distSqY(nD, cC), distSqY(nB, cI), distSqY(nF, cG), distSqY(nH, cA));
+            vec4 dStSq = vec4(distSqY(nB, cG), distSqY(nF, cA), distSqY(nH, cC), distSqY(nD, cI));
+            vec4 okSh = orphP * hasSh21 * vec4(float(nE != cC && nF != cC), float(nE != cI && nH != cI),
+                                               float(nE != cG && nD != cG), float(nE != cA && nB != cA))
+                      * vec4(lessThanEqual(10.24 * dShSq, dStSq));
+            vec4 okSt = orphP * hasSt21 * vec4(float(nE != cG && nH != cG), float(nE != cA && nD != cA),
+                                               float(nE != cC && nB != cC), float(nE != cI && nF != cI))
+                      * vec4(lessThanEqual(10.24 * dStSq, dShSq));
+            vec4 pSh = okSh * (1.0 - okSt), pSt = okSt * (1.0 - okSh);
+            if (loneE && nE.x >= 0.15) { pSh *= pSh.zwxy; pSt *= pSt.zwxy; }
+            vec4 promOrph = pSh + pSt;
+            res += BIT_LINE * promOrph + BIT_SHALLOW * pSh + BIT_STEEP * pSt;
+            diag45Stub *= 1.0 - promOrph;
+          }
+        }
+        // Phase 3b: Same-color 45-deg diagonal continuation on lone-pixel-suppressed stubs
+        if (dot(diag45Stub, vec4(1.0)) > 0.5)
+        {
+          vec4 wDA1 = vec4(gIG.x, gIA.y, gIC.z, gII.w);
+          vec4 wDA2 = vec4(gIC.x, gII.y, gIG.z, gIA.w);
+          vec4 ok1 = diag45Stub * cut4(wDA1) * rIsLine45(wDA1) * cut4(wCO1) * rIsLine45(wCO1);
+          vec4 ok2 = diag45Stub * cut4(wDA2) * rIsLine45(wDA2) * cut4(wCO2) * rIsLine45(wCO2);
+          if (dot(max(ok1, ok2), vec4(1.0)) > 0.5)
+          {
+            ensureDiagColor();
+            float notDot = float(minSideSq < SQ255(60.0)
+                              || min(min(distSqY(nE, gCA), distSqY(nE, gCC)),
+                                     min(distSqY(nE, gCI), distSqY(nE, gCG))) < SQ255(XBRZ_SAME_M));
+            if (notDot > 0.5)
+            {
+              vec4 dDCSq = min(vec4(distSqY(gCA, nD), distSqY(gCC, nB), distSqY(gCI, nF), distSqY(gCG, nH)),
+                               vec4(distSqY(gCA, nB), distSqY(gCC, nF), distSqY(gCI, nH), distSqY(gCG, nD)));
+              vec4 notL = vec4(greaterThanEqual(dDCSq, vec4(SQ255(30.0))));
+              ok1 *= notL;
+              ok2 *= notL;
+              vec4 prom45 = vec4(0.0);
+              if (ok1.x > 0.5 && distSqY(nD, toYCbCr(P(-2.0,  1.0))) < SQ255(XBRZ_SAME_M)) prom45.x = 1.0;
+              if (prom45.x < 0.5 && ok2.x > 0.5 && distSqY(nB, toYCbCr(P( 1.0, -2.0))) < SQ255(XBRZ_SAME_M)) prom45.x = 1.0;
+              if (ok1.y > 0.5 && distSqY(nB, toYCbCr(P(-1.0, -2.0))) < SQ255(XBRZ_SAME_M)) prom45.y = 1.0;
+              if (prom45.y < 0.5 && ok2.y > 0.5 && distSqY(nF, toYCbCr(P( 2.0,  1.0))) < SQ255(XBRZ_SAME_M)) prom45.y = 1.0;
+              if (ok1.z > 0.5 && distSqY(nF, toYCbCr(P( 2.0, -1.0))) < SQ255(XBRZ_SAME_M)) prom45.z = 1.0;
+              if (prom45.z < 0.5 && ok2.z > 0.5 && distSqY(nH, toYCbCr(P(-1.0,  2.0))) < SQ255(XBRZ_SAME_M)) prom45.z = 1.0;
+              if (ok1.w > 0.5 && distSqY(nH, toYCbCr(P( 1.0,  2.0))) < SQ255(XBRZ_SAME_M)) prom45.w = 1.0;
+              if (prom45.w < 0.5 && ok2.w > 0.5 && distSqY(nD, toYCbCr(P(-2.0, -1.0))) < SQ255(XBRZ_SAME_M)) prom45.w = 1.0;
+              res += BIT_LINE * prom45;
+            }
+          }
         }
       }
     }
