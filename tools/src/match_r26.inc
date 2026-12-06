@@ -53,8 +53,7 @@ vec4 applyRule26Lost(vec4 res, vec4 w0, vec4 aW0, vec4 pairSq, vec4 minCornerSq,
   {
     vec4 w0Sec = FLAG(w0, BIT_SEC);
     ensureCardInfo();
-    vec4 iB = gIB, iD = gID, iF = gIF, iH = gIH;
-    vec4 pOpp = mix(vec4(iD.z, iB.w, iF.x, iH.y), vec4(iB.z, iF.w, iH.x, iD.y), w0Sec);
+    vec4 pOpp = pickCard4(gIB, gID, gIF, gIH, w0Sec);
     vec4 base45 = cont45 * cut4(pOpp) * rIsLine45(pOpp);
     vec4 secOk = vec4(equal(FLAG(pOpp, BIT_SEC), w0Sec));
     vec4 needTie = base45 * (1.0 - secOk);
@@ -81,8 +80,7 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq, flo
   if (dot(nb1, vec4(1.0)) > 0.5)
   {
     ensureDiagInfo();
-    vec4 dA = gIA, dC = gIC, dI = gII, dG = gIG;
-    vec4 oInfo = vec4(dA.z, dC.w, dI.x, dG.y);
+    vec4 oInfo = diagOpp(gIA, gIC, gIG, gII);
     vec4 oR = cut4(oInfo);
     vec4 nb1Orph = nb1 * vec4(greaterThan(pairSq, vec4(SQ255(XBRZ_MATCH_EDGE)))) * (1.0 - oR);
     vec4 drop = vec4(0.0);
@@ -153,8 +151,8 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq, flo
         vec4 isoWall = vec4(0.0);
         if (dot(isoOff, vec4(1.0)) > 0.5)
         {
-          vec4 dUncut = vec4(float(dot(cut4(dA), vec4(1.0)) < 0.5), float(dot(cut4(dC), vec4(1.0)) < 0.5),
-                             float(dot(cut4(dI), vec4(1.0)) < 0.5), float(dot(cut4(dG), vec4(1.0)) < 0.5));
+          vec4 dUncut = vec4(float(dot(cut4(gIA), vec4(1.0)) < 0.5), float(dot(cut4(gIC), vec4(1.0)) < 0.5),
+                             float(dot(cut4(gII), vec4(1.0)) < 0.5), float(dot(cut4(gIG), vec4(1.0)) < 0.5));
           vec4 isoBase = isoOff * (1.0 - edgeCut) * qUncut;
           drop = max(drop, isoBase * dUncut);
           isoWall = isoBase * (1.0 - dUncut) * float(minSideSq >= SQ255(XBRZ_SAME_M));

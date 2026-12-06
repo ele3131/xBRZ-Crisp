@@ -9,6 +9,7 @@
 
 @include "color.inc"
 @include "bits.inc"
+@include "geom_d4.inc"
 
 // the first pass's decisions for the four corners of the pixel at (x, y) from E
 #ifndef INFO_RAW
@@ -153,7 +154,7 @@ void main()
 //#crisp{
   if (infoZero && XBRZ_MINC <= 0.0) { FRAG_OUT = vec4(0.0); return; }
   ensureCardInfo();
-  if (infoZero && dot(p0DrawsLine(vec4(gIB.x, gIF.y, gIH.z, gID.w)) + p0DrawsLine(vec4(gID.x, gIB.y, gIF.z, gIH.w)), vec4(1.0)) < 0.5)
+  if (infoZero && dot(p0DrawsLine(cardSameV(gIB, gID, gIF, gIH)) + p0DrawsLine(cardSameH(gIB, gID, gIF, gIH)), vec4(1.0)) < 0.5)
   { FRAG_OUT = vec4(0.0); return; }
   vec4 blockedBit = p0IsBlocked(info);
 //#crisp}
@@ -180,7 +181,7 @@ void main()
       dLOSq = vec4(distSqY(gCD, gCB), distSqY(gCB, gCF), distSqY(gCF, gCH), distSqY(gCH, gCD));
       vec4 sECard = vec4(lessThan(dE1Sq, vec4(SQ255(XBRZ_SAME))));
       vec4 cB = p0CutNoWeak(gIB), cD = p0CutNoWeak(gID), cF = p0CutNoWeak(gIF), cH = p0CutNoWeak(gIH);
-      vec4 oSh17 = vec4(gIB.z, gIF.w, gIH.x, gID.y), oSt17 = vec4(gID.z, gIB.w, gIF.x, gIH.y);
+      vec4 oSh17 = cardOppV(gIB, gID, gIF, gIH), oSt17 = cardOppH(gIB, gID, gIF, gIH);
 
       bool ranRing = evalOuterRules(line, dE1Sq, dLOSq, sECard, cB, cD, cF, cH, oSh17, oSt17,
                                     blendResult, sec, haveShallowLine, haveSteepLine, dE4, cand20);

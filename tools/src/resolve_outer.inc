@@ -218,8 +218,8 @@ bool evalOuterRules(vec4 line, vec4 dE1Sq, vec4 dLOSq, vec4 sECard,
           vec4 hiE21 = vec4(greaterThanEqual(min(dE1, dE2), vec4(XBRZ_STRAIGHT)));
           vec4 extE21St = stPaint20 * hiE21 * vec4(sECard.w * sameF(gCE, ldd), sECard.y * sameF(gCE, llu), sECard.x * sameF(gCE, ruu), sECard.z * sameF(gCE, rrd));
           vec4 extE21Sh = shPaint20 * hiE21 * vec4(sECard.z * sameF(gCE, rru), sECard.w * sameF(gCE, rdd), sECard.y * sameF(gCE, lld), sECard.x * sameF(gCE, luu));
-          vec4 run21St = stPaint20 * p0DrawsLine(vec4(gIB.z, gIF.w, gIH.x, gID.y)) * (1.0 - orthoBlock);
-          vec4 run21Sh = shPaint20 * p0DrawsLine(vec4(gID.z, gIB.w, gIF.x, gIH.y)) * (1.0 - orthoBlock);
+          vec4 run21St = stPaint20 * p0DrawsLine(cardOppV(gIB, gID, gIF, gIH)) * (1.0 - orthoBlock);
+          vec4 run21Sh = shPaint20 * p0DrawsLine(cardOppH(gIB, gID, gIF, gIH)) * (1.0 - orthoBlock);
           extE = max(extE, max(max(extE21St, extE21Sh), max(run21St, run21Sh)));
           vec4 chr20Sq = vec4(chromaSqY(gCB, gCD), chromaSqY(gCB, gCF), chromaSqY(gCF, gCH), chromaSqY(gCD, gCH));
           float gB20 = dot(gCB.yz, gCB.yz), gD20 = dot(gCD.yz, gCD.yz), gF20 = dot(gCF.yz, gCF.yz), gH20 = dot(gCH.yz, gCH.yz);
@@ -234,8 +234,8 @@ bool evalOuterRules(vec4 line, vec4 dE1Sq, vec4 dLOSq, vec4 sECard,
             vec4 tipH = vec4(sNbB.x * cB.z * acA.w, sNbA.y * cB.w * acC.z, sNbB.z * cH.x * acI.y, sNbA.w * cH.y * acG.x);
             vec4 tipV = vec4(sNbA.x * cD.z * acA.y, sNbB.y * cF.w * acC.x, sNbA.z * cF.x * acI.w, sNbB.w * cD.y * acG.z);
             on20 *= 1.0 - mix(tipV, tipH, vec4(1.0 - sec.x, sec.y, 1.0 - sec.z, sec.w));
-            vec4 half20 = max(mix(vec4(cD.z, cB.w, cF.x, cH.y), vec4(cB.z, cF.w, cH.x, cD.y), sec),
-                              max(p0DrawsLine(vec4(gID.z, gIB.w, gIF.x, gIH.y)), p0DrawsLine(vec4(gIB.z, gIF.w, gIH.x, gID.y))));
+            vec4 half20 = max(pickCard4(cB, cD, cF, cH, sec),
+                              max(p0DrawsLine(cardOppH(gIB, gID, gIF, gIH)), p0DrawsLine(cardOppV(gIB, gID, gIF, gIH))));
             vec4 w20 = mix(vec4(gIG.z, gIA.w, gIC.x, gII.y), vec4(gIC.z, gII.w, gIG.x, gIA.y), haveShallowLine);
             vec4 w20Tie = mix(vec4(sameF(gCH, ldd), sameF(gCD, llu), sameF(gCB, ruu), sameF(gCF, rrd)),
                               vec4(sameF(gCF, rru), sameF(gCH, rdd), sameF(gCD, lld), sameF(gCB, luu)), haveShallowLine);

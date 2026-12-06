@@ -5,6 +5,7 @@
 @STAGE_MATCH@
 
 @include "bits.inc"
+@include "geom_d4.inc"
 @include "color.inc"
 @include "match_geom.inc"
 @include "hold28.inc"
@@ -158,8 +159,8 @@ vec4 promote21Cont(vec4 res, vec4 pairSq)
   vec4 c45 = cut4(res) * rIsLine45(res) * vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))));
   if (dot(c45, vec4(1.0)) < 0.5) return res;
   ensureCardInfo();
-  vec4 pSh1 = vec4(gID.z, gIB.w, gIF.x, gIH.y);
-  vec4 pSt1 = vec4(gIB.z, gIF.w, gIH.x, gID.y);
+  vec4 pSh1 = cardOppH(gIB, gID, gIF, gIH);
+  vec4 pSt1 = cardOppV(gIB, gID, gIF, gIH);
   vec4 isSh1 = isShLine(pSh1);
   vec4 isSt1 = isStLine(pSt1);
   vec4 cardSh = c45 * isSh1 * (1.0 - isSt1);
@@ -196,14 +197,14 @@ vec4 tagArc45(vec4 res)
   if (dot(c45, vec4(1.0)) > 0.5)
   {
     ensureCardInfo();
-    vec4 wX  = vec4(gID.z, gIB.w, gIF.x, gIH.y);
-    vec4 wY  = vec4(gIB.z, gIF.w, gIH.x, gID.y);
+    vec4 wX  = cardOppH(gIB, gID, gIF, gIH);
+    vec4 wY  = cardOppV(gIB, gID, gIF, gIH);
     vec4 shX = isShLine(wX);
     vec4 stY = isStLine(wY);
     vec4 lX  = cut4(wX) * rIsLine45(wX);
     vec4 lY  = cut4(wY) * rIsLine45(wY);
-    // wXr === wY.wxyz and wYr === wX.yzwx: zero redundant flag decoding!
-    vec4 cont = lY + stY + lX.yzwx + shX.yzwx + lX + shX + lY.wxyz + stY.wxyz;
+    // wXr === rotCW(wY) and wYr === rotCCW(wX): zero redundant flag decoding!
+    vec4 cont = lY + stY + rotCCW(lX) + rotCCW(shX) + lX + shX + rotCW(lY) + rotCW(stY);
     res += BIT_ARC45 * c45 * vec4(lessThan(cont, vec4(0.5)));
   }
   return res;
@@ -217,10 +218,10 @@ vec4 tagArc21(vec4 res, vec4 samePair)
   if (dot(c21Sh + c21St, vec4(1.0)) > 0.5)
   {
     ensureCardInfo();
-    vec4 wX  = vec4(gID.z, gIB.w, gIF.x, gIH.y);
-    vec4 wY  = vec4(gIB.z, gIF.w, gIH.x, gID.y);
-    vec4 wXr = wY.wxyz;
-    vec4 wYr = wX.yzwx;
+    vec4 wX  = cardOppH(gIB, gID, gIF, gIH);
+    vec4 wY  = cardOppV(gIB, gID, gIF, gIH);
+    vec4 wXr = rotCW(wY);
+    vec4 wYr = rotCCW(wX);
     // Shallow 2:1: P1 meets 45-deg (wX) with no reversing cut (wXr); P0 meets flat horizontal wall.
     vec4 shPre = c21Sh * cut4(wX) * rIsLine45(wX) * (1.0 - cut4(wXr) * FLAG(wXr, BIT_LINE)) * (1.0 - cut4(res.yzwx));
     // Steep 2:1: exact transpose
@@ -348,8 +349,8 @@ void main()
       {
         ensureCardInfo();
         vec4 fSec = FLAG(res, BIT_SEC);
-        vec4 fPart = mix(vec4(gIB.z, gIF.w, gIH.x, gID.y), vec4(gID.z, gIB.w, gIF.x, gIH.y), fSec);
-        vec4 fOther = mix(vec4(gID.z, gIB.w, gIF.x, gIH.y), vec4(gIB.z, gIF.w, gIH.x, gID.y), fSec);
+        vec4 fPart = mix(cardOppV(gIB, gID, gIF, gIH), cardOppH(gIB, gID, gIF, gIH), fSec);
+        vec4 fOther = pickCard4(gIB, gID, gIF, gIH, fSec);
         res *= 1.0 - flip37 * (1.0 - cut4(fPart)) * (1.0 - rDrawsLine(fOther));
       }
     }
@@ -370,11 +371,11 @@ void main()
     {
       ensureCardInfo();
       ensureDiagInfo();
-      vec4 wDo = vec4(gIA.z, gIC.w, gII.x, gIG.y);
-      vec4 hasSh21 = max(isShLine(vec4(gID.z, gIB.w, gIF.x, gIH.y)),
-                         max(isShLine(wDo), isShLine(vec4(gIB.x, gIF.y, gIH.z, gID.w))));
-      vec4 hasSt21 = max(isStLine(vec4(gIB.z, gIF.w, gIH.x, gID.y)),
-                         max(isStLine(wDo), isStLine(vec4(gID.x, gIB.y, gIF.z, gIH.w))));
+      vec4 wDo = diagOpp(gIA, gIC, gIG, gII);
+      vec4 hasSh21 = max(isShLine(cardOppH(gIB, gID, gIF, gIH)),
+                         max(isShLine(wDo), isShLine(cardSameV(gIB, gID, gIF, gIH))));
+      vec4 hasSt21 = max(isStLine(cardOppV(gIB, gID, gIF, gIH)),
+                         max(isStLine(wDo), isStLine(cardSameH(gIB, gID, gIF, gIH))));
       vec4 orph21 = orphP * max(hasSh21, hasSt21);
       if (dot(orph21, vec4(1.0)) > 0.5)
       {
@@ -407,8 +408,8 @@ void main()
       ensureDiagInfo();
       vec4 wDA1 = vec4(gIG.x, gIA.y, gIC.z, gII.w);
       vec4 wDA2 = vec4(gIC.x, gII.y, gIG.z, gIA.w);
-      vec4 wCO1 = vec4(gID.z, gIB.w, gIF.x, gIH.y);
-      vec4 wCO2 = vec4(gIB.z, gIF.w, gIH.x, gID.y);
+      vec4 wCO1 = cardOppH(gIB, gID, gIF, gIH);
+      vec4 wCO2 = cardOppV(gIB, gID, gIF, gIH);
       vec4 ok1 = diag45Stub * cut4(wDA1) * rIsLine45(wDA1) * cut4(wCO1) * rIsLine45(wCO1);
       vec4 ok2 = diag45Stub * cut4(wDA2) * rIsLine45(wDA2) * cut4(wCO2) * rIsLine45(wCO2);
       if (dot(max(ok1, ok2), vec4(1.0)) > 0.5)
@@ -450,7 +451,7 @@ void main()
     {
       ensureCardInfo();
       vec4 thinSt = FLAG(res, BIT_STEEP);
-      vec4 wMain = mix(vec4(gID.x, gIB.y, gIF.z, gIH.w), vec4(gIB.x, gIF.y, gIH.z, gID.w), thinSt);
+      vec4 wMain = mix(cardSameH(gIB, gID, gIF, gIH), cardSameV(gIB, gID, gIF, gIH), thinSt);
       vec4 mainMatch = vec4(equal(BLEND(wMain), vec4(1.0))) * FLAG(wMain, BIT_LINE)
                      * vec4(equal(FLAG(wMain, BIT_STEEP), thinSt))
                      * vec4(equal(FLAG(wMain, BIT_SHALLOW), FLAG(res, BIT_SHALLOW)))
@@ -462,8 +463,8 @@ void main()
     if (dot(c45s, vec4(1.0)) > 0.5)
     {
       ensureCardInfo();
-      vec4 wXs = vec4(gID.z, gIB.w, gIF.x, gIH.y);
-      vec4 wYs = vec4(gIB.z, gIF.w, gIH.x, gID.y);
+      vec4 wXs = cardOppH(gIB, gID, gIF, gIH);
+      vec4 wYs = cardOppV(gIB, gID, gIF, gIH);
       vec4 rSec = FLAG(res, BIT_SEC);
       vec4 sOppX = vec4(lessThan(vec4(sHSq, sDSq, sBSq, sFSq), vec4(SQ255(XBRZ_SAME_M))));
       vec4 sOppY = vec4(lessThan(vec4(sFSq, sHSq, sDSq, sBSq), vec4(SQ255(XBRZ_SAME_M))));
@@ -499,8 +500,8 @@ void main()
     if (dot(tunSh + tunSt, vec4(1.0)) > 0.5)
     {
       ensureCardInfo();
-      vec4 wXt = vec4(gID.z, gIB.w, gIF.x, gIH.y);
-      vec4 wYt = vec4(gIB.z, gIF.w, gIH.x, gID.y);
+      vec4 wXt = cardOppH(gIB, gID, gIF, gIH);
+      vec4 wYt = cardOppV(gIB, gID, gIF, gIH);
       tunSh *= isShLine(wYt) * (1.0 - FLAG(wYt, BIT_LONG3)) * (1.0 - FLAG(wYt, BIT_LONG4)) * (1.0 - FLAG(wYt, BIT_SEC));
       tunSt *= isStLine(wXt) * (1.0 - FLAG(wXt, BIT_LONG3)) * (1.0 - FLAG(wXt, BIT_LONG4)) * FLAG(wXt, BIT_SEC);
       if (dot(tunSh + tunSt, vec4(1.0)) > 0.5)

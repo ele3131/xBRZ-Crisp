@@ -201,6 +201,28 @@ vec4 rIsPure21(vec4 w)    { return cut4(w) * FLAG(w, BIT_LINE) * abs(FLAG(w, BIT
 
 float wordPlain(bool sec)  { return sec ? (1.0 + BIT_SEC) : 1.0; }
 float wordLine45(bool sec) { return sec ? (1.0 + BIT_LINE + BIT_SEC) : (1.0 + BIT_LINE); }
+// Canonical D4 corner-vector helpers (corners: x=TL, y=TR, z=BR, w=BL)
+vec4 rotCW(vec4 v)  { return v.wxyz; }
+vec4 rotCCW(vec4 v) { return v.yzwx; }
+vec4 opp4(vec4 v)   { return v.zwxy; }
+
+// Same-corner index in the 4 cardinal neighbors (B=up, D=left, F=right, H=down)
+// V = vertical-first (B, F, H, D); H = horizontal-first (D, B, F, H)
+vec4 cardSameV(vec4 iB, vec4 iD, vec4 iF, vec4 iH) { return vec4(iB.x, iF.y, iH.z, iD.w); }
+vec4 cardSameH(vec4 iB, vec4 iD, vec4 iF, vec4 iH) { return vec4(iD.x, iB.y, iF.z, iH.w); }
+
+// Opposite-corner index in the 4 cardinal neighbors (faces E across the shared edge)
+vec4 cardOppV(vec4 iB, vec4 iD, vec4 iF, vec4 iH)  { return vec4(iB.z, iF.w, iH.x, iD.y); }
+vec4 cardOppH(vec4 iB, vec4 iD, vec4 iF, vec4 iH)  { return vec4(iD.z, iB.w, iF.x, iH.y); }
+
+// Opposite-corner index in the 4 diagonal neighbors (row-major args: A=TL, C=TR, G=BL, I=BR)
+vec4 diagOpp(vec4 iA, vec4 iC, vec4 iG, vec4 iI)   { return vec4(iA.z, iC.w, iI.x, iG.y); }
+
+// Pick cardinal opposite-corner word by sel (0 = H/steep side, 1 = V/shallow side)
+vec4 pickCard4(vec4 iB, vec4 iD, vec4 iF, vec4 iH, vec4 sel)
+{
+  return mix(cardOppH(iB, iD, iF, iH), cardOppV(iB, iD, iF, iH), sel);
+}
 // the first pass's decisions for the four corners of the pixel at (x, y) from E
 #ifndef INFO_RAW
 #define INFO_RAW(x, y) INFO(coord + vec2(x, y) * INFO_STEP)
@@ -463,8 +485,8 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
     free = max(free, isCut(blendResult) * vec4(lessThan(dNSq, (XBRZ_JUNC_TONE * XBRZ_JUNC_TONE) * dLOSq))
                    * vec4(greaterThan(dLOSq, vec4(SQ255(XBRZ_STRAIGHT)))));
   }
-  vec4 cSt = free * p0DrawsLine(vec4(gIB.x, gIF.y, gIH.z, gID.w));
-  vec4 cSh = free * p0DrawsLine(vec4(gID.x, gIB.y, gIF.z, gIH.w));
+  vec4 cSt = free * p0DrawsLine(cardSameV(gIB, gID, gIF, gIH));
+  vec4 cSh = free * p0DrawsLine(cardSameH(gIB, gID, gIF, gIH));
   if (!any(greaterThan(lineOn + cSt + cSh, vec4(0.0)))) return;
   vec4 xSt = vec4(FLAG(gIB.x, BIT_STEEP), FLAG(gIF.y, BIT_STEEP), FLAG(gIH.z, BIT_STEEP), FLAG(gID.w, BIT_STEEP));
   vec4 xSh = vec4(FLAG(gID.x, BIT_SHALLOW), FLAG(gIB.y, BIT_SHALLOW), FLAG(gIF.z, BIT_SHALLOW), FLAG(gIH.w, BIT_SHALLOW));
@@ -887,8 +909,8 @@ bool evalOuterRules(vec4 line, vec4 dE1Sq, vec4 dLOSq, vec4 sECard,
           vec4 hiE21 = vec4(greaterThanEqual(min(dE1, dE2), vec4(XBRZ_STRAIGHT)));
           vec4 extE21St = stPaint20 * hiE21 * vec4(sECard.w * sameF(gCE, ldd), sECard.y * sameF(gCE, llu), sECard.x * sameF(gCE, ruu), sECard.z * sameF(gCE, rrd));
           vec4 extE21Sh = shPaint20 * hiE21 * vec4(sECard.z * sameF(gCE, rru), sECard.w * sameF(gCE, rdd), sECard.y * sameF(gCE, lld), sECard.x * sameF(gCE, luu));
-          vec4 run21St = stPaint20 * p0DrawsLine(vec4(gIB.z, gIF.w, gIH.x, gID.y)) * (1.0 - orthoBlock);
-          vec4 run21Sh = shPaint20 * p0DrawsLine(vec4(gID.z, gIB.w, gIF.x, gIH.y)) * (1.0 - orthoBlock);
+          vec4 run21St = stPaint20 * p0DrawsLine(cardOppV(gIB, gID, gIF, gIH)) * (1.0 - orthoBlock);
+          vec4 run21Sh = shPaint20 * p0DrawsLine(cardOppH(gIB, gID, gIF, gIH)) * (1.0 - orthoBlock);
           extE = max(extE, max(max(extE21St, extE21Sh), max(run21St, run21Sh)));
           vec4 chr20Sq = vec4(chromaSqY(gCB, gCD), chromaSqY(gCB, gCF), chromaSqY(gCF, gCH), chromaSqY(gCD, gCH));
           float gB20 = dot(gCB.yz, gCB.yz), gD20 = dot(gCD.yz, gCD.yz), gF20 = dot(gCF.yz, gCF.yz), gH20 = dot(gCH.yz, gCH.yz);
@@ -903,8 +925,8 @@ bool evalOuterRules(vec4 line, vec4 dE1Sq, vec4 dLOSq, vec4 sECard,
             vec4 tipH = vec4(sNbB.x * cB.z * acA.w, sNbA.y * cB.w * acC.z, sNbB.z * cH.x * acI.y, sNbA.w * cH.y * acG.x);
             vec4 tipV = vec4(sNbA.x * cD.z * acA.y, sNbB.y * cF.w * acC.x, sNbA.z * cF.x * acI.w, sNbB.w * cD.y * acG.z);
             on20 *= 1.0 - mix(tipV, tipH, vec4(1.0 - sec.x, sec.y, 1.0 - sec.z, sec.w));
-            vec4 half20 = max(mix(vec4(cD.z, cB.w, cF.x, cH.y), vec4(cB.z, cF.w, cH.x, cD.y), sec),
-                              max(p0DrawsLine(vec4(gID.z, gIB.w, gIF.x, gIH.y)), p0DrawsLine(vec4(gIB.z, gIF.w, gIH.x, gID.y))));
+            vec4 half20 = max(pickCard4(cB, cD, cF, cH, sec),
+                              max(p0DrawsLine(cardOppH(gIB, gID, gIF, gIH)), p0DrawsLine(cardOppV(gIB, gID, gIF, gIH))));
             vec4 w20 = mix(vec4(gIG.z, gIA.w, gIC.x, gII.y), vec4(gIC.z, gII.w, gIG.x, gIA.y), haveShallowLine);
             vec4 w20Tie = mix(vec4(sameF(gCH, ldd), sameF(gCD, llu), sameF(gCB, ruu), sameF(gCF, rrd)),
                               vec4(sameF(gCF, rru), sameF(gCH, rdd), sameF(gCD, lld), sameF(gCB, luu)), haveShallowLine);
@@ -1020,7 +1042,7 @@ void evalKnightAndBurr(vec4 line, vec4 sECard, vec4 cB, vec4 cD, vec4 cF, vec4 c
   {
     vec4 nC = mix(vec4(cD.y, cB.z, cF.w, cH.x), vec4(cB.w, cF.x, cH.y, cD.z), sec);
     vec4 dEN = mix(dE4.yxzw, dE4.xzwy, sec);
-    vec4 cP = vec4(gCutA.z, gCutC.w, gCutI.x, gCutG.y);
+    vec4 cP = diagOpp(gCutA, gCutC, gCutG, gCutI);
     vec4 oA = mix(vec4(sameF(gCA, gCB), sameF(gCC, gCF), sameF(gCI, gCH), sameF(gCG, gCD)), vec4(sameF(gCA, gCD), sameF(gCC, gCB), sameF(gCI, gCF), sameF(gCG, gCH)), sec);
     vec4 ok = vec4(lessThan(vec4(gIC.x, gIA.y, gIC.z, gIA.w), vec4(BIT_BLOCKED))) * vec4(gCutC.x, gCutA.y, gCutC.z, gCutA.w) + vec4(lessThan(vec4(gIG.x, gII.y, gIG.z, gII.w), vec4(BIT_BLOCKED))) * vec4(gCutG.x, gCutI.y, gCutG.z, gCutI.w);
     vec4 tip = vec4(sECard.z + sECard.w, sECard.y + sECard.w, sECard.x + sECard.y, sECard.x + sECard.z);
@@ -1071,7 +1093,7 @@ void evalPostRules(bool ranRing, vec4 blockedBit, vec4 weak, inout vec4 line, ve
       vec4 partSt = vec4(max(cB.z, gCutG.z), max(cB.w, gCutI.w), max(cH.x, gCutC.x), max(cH.y, gCutA.y));
       vec4 steepOnScreen = vec4(haveSteepLine.x, haveShallowLine.y, haveSteepLine.z, haveShallowLine.w);
       vec4 part = mix(partSh, partSt, steepOnScreen);
-      vec4 dW24 = vec4(gIA.z, gIC.w, gII.x, gIG.y);
+      vec4 dW24 = diagOpp(gIA, gIC, gIG, gII);
       vec4 diag24 = p0DrawsLine(dW24)
                   * vec4(equal(FLAG(dW24, BIT_SHALLOW), haveShallowLine))
                   * vec4(equal(FLAG(dW24, BIT_STEEP), haveSteepLine))
@@ -1148,7 +1170,7 @@ void evalPostRules(bool ranRing, vec4 blockedBit, vec4 weak, inout vec4 line, ve
       vec4 adjLine = cutB * line * (1.0 - hook24) * vec4(lessThan(dLOSq, vec4(SQ255(XBRZ_SAME)))) * diagE;
       vec4 adjBridge = vec4(isTwoCut) * diagE * max(adjLine.yzwx, adjLine.wxyz);
       vec4 adjWeak = cutB * (1.0 - line) * vec4(greaterThanEqual(dLOSq, vec4(SQ255(XBRZ_SAME))));
-      vec4 oW15 = vec4(gIA.z, gIC.w, gII.x, gIG.y);
+      vec4 oW15 = diagOpp(gIA, gIC, gIG, gII);
       vec4 oLine15 = p0DrawsLine(oW15);
       vec4 lDiag15 = 0.5 * (vec4(gCD.x, gCB.x, gCF.x, gCH.x) + vec4(gCB.x, gCF.x, gCH.x, gCD.x));
       vec4 lOpp15 = vec4(gCA.x, gCC.x, gCI.x, gCG.x);
@@ -1173,8 +1195,8 @@ void evalPostRules(bool ranRing, vec4 blockedBit, vec4 weak, inout vec4 line, ve
       }
       // Exact D4 neighbor words along each corner's local h (shallow) and v (steep) axes:
       // x: h=D, v=B | y: h=B, v=F | z: h=F, v=H | w: h=H, v=D
-      vec4 wSh = vec4(gID.x, gIB.y, gIF.z, gIH.w);
-      vec4 wSt = vec4(gIB.x, gIF.y, gIH.z, gID.w);
+      vec4 wSh = cardSameH(gIB, gID, gIF, gIH);
+      vec4 wSt = cardSameV(gIB, gID, gIF, gIH);
       vec4 nSh = p0DrawsLine(wSh) * FLAG(wSh, BIT_SHALLOW) * (1.0 - FLAG(wSh, BIT_STEEP));
       vec4 nSt = p0DrawsLine(wSt) * FLAG(wSt, BIT_STEEP) * (1.0 - FLAG(wSt, BIT_SHALLOW));
       vec4 contE_sh = sECard.zwyx;
@@ -1219,7 +1241,7 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
       // faces the shared cardinal neighbor when that diagonal neighbor belongs to the shared
       // cardinal's region (< 45) rather than E's region (>= 60).
       vec4 b45 = blocked * p0IsLine45(info);
-      vec4 oppCut = p0CutNoWeak(vec4(gIA.z, gIC.w, gII.x, gIG.y));
+      vec4 oppCut = p0CutNoWeak(diagOpp(gIA, gIC, gIG, gII));
       vec4 farA = vec4(FLAG(gIC.x, BIT_SHALLOW), FLAG(gII.y, BIT_SHALLOW), FLAG(gIG.z, BIT_SHALLOW), FLAG(gIA.w, BIT_SHALLOW));
       vec4 farB = vec4(FLAG(gIG.x, BIT_STEEP),   FLAG(gIA.y, BIT_STEEP),   FLAG(gIC.z, BIT_STEEP),   FLAG(gII.w, BIT_STEEP));
       vec4 a1 = vec4(aA.x, aC.y, aB.z, aD.w);
@@ -1258,7 +1280,7 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
       ensureE();
       ensureCardInfo();
       vec4 sec2 = FLAG(info, BIT_SEC);
-      vec4 nO = vec4(mix(gID.z, gIB.z, sec2.x), mix(gIB.w, gIF.w, sec2.y), mix(gIF.x, gIH.x, sec2.z), mix(gIH.y, gID.y, sec2.w));
+      vec4 nO = pickCard4(gIB, gID, gIF, gIH, sec2);
       ensureDiagPix();
       vec3 dX = sec2.x > 0.5 ? gCC : gCG, dY = sec2.y > 0.5 ? gCI : gCA;
       vec3 dZ = sec2.z > 0.5 ? gCG : gCC, dW = sec2.w > 0.5 ? gCA : gCI;
@@ -1276,8 +1298,8 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
         vec4 sEC2 = vec4(float(withinEqY255(gCE, gCC, 20.0)), float(withinEqY255(gCE, gCI, 20.0)),
                          float(withinEqY255(gCE, gCG, 20.0)), float(withinEqY255(gCE, gCA, 20.0)));
         vec4 sEG2 = sEC2.zwxy;
-        vec4 wSt2 = vec4(gIB.z, gIF.w, gIH.x, gID.y);
-        vec4 wSh2 = vec4(gID.z, gIB.w, gIF.x, gIH.y);
+        vec4 wSt2 = cardOppV(gIB, gID, gIF, gIH);
+        vec4 wSh2 = cardOppH(gIB, gID, gIF, gIH);
         vec4 mSt2 = lineB * p0ActiveCut(wSt2) * FLAG(wSt2, BIT_LINE) * FLAG(wSt2, BIT_STEEP) * (1.0 - FLAG(wSt2, BIT_SHALLOW)) * sEC2;
         vec4 mSh2 = lineB * p0ActiveCut(wSh2) * FLAG(wSh2, BIT_LINE) * FLAG(wSh2, BIT_SHALLOW) * (1.0 - FLAG(wSh2, BIT_STEEP)) * sEG2;
         vec4 m21 = max(mSt2, mSh2);
@@ -1369,7 +1391,7 @@ void main()
 //#crisp{
   if (infoZero && XBRZ_MINC <= 0.0) { FRAG_OUT = vec4(0.0); return; }
   ensureCardInfo();
-  if (infoZero && dot(p0DrawsLine(vec4(gIB.x, gIF.y, gIH.z, gID.w)) + p0DrawsLine(vec4(gID.x, gIB.y, gIF.z, gIH.w)), vec4(1.0)) < 0.5)
+  if (infoZero && dot(p0DrawsLine(cardSameV(gIB, gID, gIF, gIH)) + p0DrawsLine(cardSameH(gIB, gID, gIF, gIH)), vec4(1.0)) < 0.5)
   { FRAG_OUT = vec4(0.0); return; }
   vec4 blockedBit = p0IsBlocked(info);
 //#crisp}
@@ -1396,7 +1418,7 @@ void main()
       dLOSq = vec4(distSqY(gCD, gCB), distSqY(gCB, gCF), distSqY(gCF, gCH), distSqY(gCH, gCD));
       vec4 sECard = vec4(lessThan(dE1Sq, vec4(SQ255(XBRZ_SAME))));
       vec4 cB = p0CutNoWeak(gIB), cD = p0CutNoWeak(gID), cF = p0CutNoWeak(gIF), cH = p0CutNoWeak(gIH);
-      vec4 oSh17 = vec4(gIB.z, gIF.w, gIH.x, gID.y), oSt17 = vec4(gID.z, gIB.w, gIF.x, gIH.y);
+      vec4 oSh17 = cardOppV(gIB, gID, gIF, gIH), oSt17 = cardOppH(gIB, gID, gIF, gIH);
 
       bool ranRing = evalOuterRules(line, dE1Sq, dLOSq, sECard, cB, cD, cF, cH, oSh17, oSt17,
                                     blendResult, sec, haveShallowLine, haveSteepLine, dE4, cand20);

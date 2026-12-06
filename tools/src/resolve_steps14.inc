@@ -101,8 +101,8 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
     free = max(free, isCut(blendResult) * vec4(lessThan(dNSq, (XBRZ_JUNC_TONE * XBRZ_JUNC_TONE) * dLOSq))
                    * vec4(greaterThan(dLOSq, vec4(SQ255(XBRZ_STRAIGHT)))));
   }
-  vec4 cSt = free * p0DrawsLine(vec4(gIB.x, gIF.y, gIH.z, gID.w));
-  vec4 cSh = free * p0DrawsLine(vec4(gID.x, gIB.y, gIF.z, gIH.w));
+  vec4 cSt = free * p0DrawsLine(cardSameV(gIB, gID, gIF, gIH));
+  vec4 cSh = free * p0DrawsLine(cardSameH(gIB, gID, gIF, gIH));
   if (!any(greaterThan(lineOn + cSt + cSh, vec4(0.0)))) return;
   vec4 xSt = vec4(FLAG(gIB.x, BIT_STEEP), FLAG(gIF.y, BIT_STEEP), FLAG(gIH.z, BIT_STEEP), FLAG(gID.w, BIT_STEEP));
   vec4 xSh = vec4(FLAG(gID.x, BIT_SHALLOW), FLAG(gIB.y, BIT_SHALLOW), FLAG(gIF.z, BIT_SHALLOW), FLAG(gIH.w, BIT_SHALLOW));

@@ -21,7 +21,7 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
       // faces the shared cardinal neighbor when that diagonal neighbor belongs to the shared
       // cardinal's region (< 45) rather than E's region (>= 60).
       vec4 b45 = blocked * p0IsLine45(info);
-      vec4 oppCut = p0CutNoWeak(vec4(gIA.z, gIC.w, gII.x, gIG.y));
+      vec4 oppCut = p0CutNoWeak(diagOpp(gIA, gIC, gIG, gII));
       vec4 farA = vec4(FLAG(gIC.x, BIT_SHALLOW), FLAG(gII.y, BIT_SHALLOW), FLAG(gIG.z, BIT_SHALLOW), FLAG(gIA.w, BIT_SHALLOW));
       vec4 farB = vec4(FLAG(gIG.x, BIT_STEEP),   FLAG(gIA.y, BIT_STEEP),   FLAG(gIC.z, BIT_STEEP),   FLAG(gII.w, BIT_STEEP));
       vec4 a1 = vec4(aA.x, aC.y, aB.z, aD.w);
@@ -60,7 +60,7 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
       ensureE();
       ensureCardInfo();
       vec4 sec2 = FLAG(info, BIT_SEC);
-      vec4 nO = vec4(mix(gID.z, gIB.z, sec2.x), mix(gIB.w, gIF.w, sec2.y), mix(gIF.x, gIH.x, sec2.z), mix(gIH.y, gID.y, sec2.w));
+      vec4 nO = pickCard4(gIB, gID, gIF, gIH, sec2);
       ensureDiagPix();
       vec3 dX = sec2.x > 0.5 ? gCC : gCG, dY = sec2.y > 0.5 ? gCI : gCA;
       vec3 dZ = sec2.z > 0.5 ? gCG : gCC, dW = sec2.w > 0.5 ? gCA : gCI;
@@ -78,8 +78,8 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
         vec4 sEC2 = vec4(float(withinEqY255(gCE, gCC, 20.0)), float(withinEqY255(gCE, gCI, 20.0)),
                          float(withinEqY255(gCE, gCG, 20.0)), float(withinEqY255(gCE, gCA, 20.0)));
         vec4 sEG2 = sEC2.zwxy;
-        vec4 wSt2 = vec4(gIB.z, gIF.w, gIH.x, gID.y);
-        vec4 wSh2 = vec4(gID.z, gIB.w, gIF.x, gIH.y);
+        vec4 wSt2 = cardOppV(gIB, gID, gIF, gIH);
+        vec4 wSh2 = cardOppH(gIB, gID, gIF, gIH);
         vec4 mSt2 = lineB * p0ActiveCut(wSt2) * FLAG(wSt2, BIT_LINE) * FLAG(wSt2, BIT_STEEP) * (1.0 - FLAG(wSt2, BIT_SHALLOW)) * sEC2;
         vec4 mSh2 = lineB * p0ActiveCut(wSh2) * FLAG(wSh2, BIT_LINE) * FLAG(wSh2, BIT_SHALLOW) * (1.0 - FLAG(wSh2, BIT_STEEP)) * sEG2;
         vec4 m21 = max(mSt2, mSh2);

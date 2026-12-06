@@ -15,7 +15,7 @@ vec4 applyRule28Match(vec4 res, vec4 pairSq)
   {
     ensureCardInfo();
     vec4 iB = gIB, iD = gID, iF = gIF, iH = gIH;
-    vec4 nW = mix(vec4(iD.z, iB.w, iF.x, iH.y), vec4(iB.z, iF.w, iH.x, iD.y), sec28);
+    vec4 nW = pickCard4(iB, iD, iF, iH, sec28);
     vec4 pair28 = p28 * cut4(nW) * FLAG(nW, BIT_LINE) * (1.0 - FLAG(nW, BIT_LONG3)) * (1.0 - FLAG(nW, BIT_LONG4))
                 * vec4(equal(FLAG(nW, BIT_SEC), sec28)) * mix(FLAG(nW, BIT_STEEP), FLAG(nW, BIT_SHALLOW), sec28);
     if (dot(pair28, vec4(1.0)) > 0.5)
