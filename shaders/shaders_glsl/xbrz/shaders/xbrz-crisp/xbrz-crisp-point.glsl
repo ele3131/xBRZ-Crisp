@@ -181,8 +181,10 @@ const float SAFE_EPS = 1e-4;
 // keeping 1e-5 in FP32 preserves exact parity on 183 active cut boundaries across the 55-scene suite).
 #if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
 const float TIE_EPS = 1e-4;
+float tieEps(float d) { return max(TIE_EPS, 1e-3 * d); }
 #else
 const float TIE_EPS = 1e-5;
+float tieEps(float d) { return TIE_EPS; }
 #endif
 
 bool withinY255(vec3 a, vec3 b, float lim)

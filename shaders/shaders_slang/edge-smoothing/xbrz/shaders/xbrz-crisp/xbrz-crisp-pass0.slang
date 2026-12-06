@@ -590,7 +590,7 @@ vec4 p0CutNoWeak(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(
 vec4 p0DrawsLine(vec4 w) { return p0ActiveCut(w) * FLAG(w, BIT_LINE); }
 vec4 p0IsBlocked(vec4 w) { return step(BIT_BLOCKED, w); }
 vec4 p0IsTone(vec4 w)    { return FLAG(w, BIT_TONE); }
-vec4 p0IsLine45(vec4 w)  { return FLAG(w, BIT_LINE) * vec4(lessThan(w, vec4(15.5))); }
+vec4 p0IsLine45(vec4 w)  { return FLAG(w, BIT_LINE) * (1.0 - FLAG(w, BIT_SHALLOW)) * (1.0 - FLAG(w, BIT_STEEP)); }
 
 // ---- Schema post-resolve (INFO / res): bit 5 = BIT_LONG3 / BIT_ARC45, bit 7 = BIT_LONG4, 5+7 = BIT_ARC21 ----
 vec4 rCut(vec4 w)         { return cut4(w); }
@@ -670,8 +670,10 @@ const float SAFE_EPS = 1e-4;
 // keeping 1e-5 in FP32 preserves exact parity on 183 active cut boundaries across the 55-scene suite).
 #if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
 const float TIE_EPS = 1e-4;
+float tieEps(float d) { return max(TIE_EPS, 1e-3 * d); }
 #else
 const float TIE_EPS = 1e-5;
+float tieEps(float d) { return TIE_EPS; }
 #endif
 
 bool withinY255(vec3 a, vec3 b, float lim)
@@ -717,8 +719,9 @@ bool alike(vec3 a, vec3 b) { return withinEqY255(a, b, XBRZ_ALIKE); }
 // breaks exact ties by color order (Y, Cb, Cr) so rotations and reflections pick the same color.
 float pickSecond(float d1, float d2, vec3 c1, vec3 c2)
 {
-  if (d1 + TIE_EPS < d2) return 0.0;
-  if (d2 + TIE_EPS < d1) return 1.0;
+  float eps = tieEps(max(d1, d2));
+  if (d1 + eps < d2) return 0.0;
+  if (d2 + eps < d1) return 1.0;
   if (abs(c1.x - c2.x) > SAFE_EPS) return float(c2.x < c1.x);
   if (abs(c1.y - c2.y) > SAFE_EPS) return float(c2.y < c1.y);
   return float(c2.z < c1.z);
@@ -1442,7 +1445,7 @@ float tileStripeReg(vec3 E, vec3 P1, vec3 Q, vec3 Q2, vec3 O, vec3 O2, vec3 T0, 
   return float(wallQ && wallO && tiles);
 }
 
-vec4 tilesBetweenWalls(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I)
+vec4 tilesBetweenWalls(vec4 res, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I)
 {
   if (!(CRISP_RULES && max(max(res.x, res.y), max(res.z, res.w)) >= 128.0))
     return res;
@@ -1467,7 +1470,7 @@ vec4 tilesBetweenWalls(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec
 // ============================================================================================
 // 16 and 18. Line in another color
 // ============================================================================================
-vec4 lineInOtherColor(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I,
+vec4 lineInOtherColor(vec4 res, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I,
                       vec4 pairSq, vec4 dE4Sq, float dEB, float dED, float dEF, float dEH)
 {
   if (XBRZ_MINC <= 0.0)
@@ -1580,7 +1583,7 @@ float cutFlags(Win n, vec2 line)
   return r;
 }
 
-float noLine(float r) { return mod(r, 4.0) + 8.0 * mod(floor(r / 8.0), 2.0); }
+float noLine(float r) { return BLEND(r) + BIT_SEC * FLAG(r, BIT_SEC); }
 
 // 33. Hole in a thick stroke
 float holeInStroke(Win n, float r)
@@ -1598,8 +1601,8 @@ float holeInStroke(Win n, float r)
 // 32. Lone pixel test redone on strong 2-color corners
 float lonePixelRedone(Win n, vec4 r, ivec4 b)
 {
-  vec4 bl = mod(r, 4.0);
-  float ln = mod(floor(r.z / 4.0), 2.0);
+  vec4 bl = BLEND(r);
+  float ln = FLAG(r.z, BIT_LINE);
   float c4 = min(n.dE.y, n.dE.z) * 255.0;
   if (bl.z > 0.0 && ln < 0.5 && !((eq(n.E,n.D) && !eq(n.E,n.m2_p0)) || (eq(n.E,n.B) && !eq(n.E,n.p0_m2))) && bl.y == 0.0 && bl.w == 0.0
       && c4 >= 64.0 && b.z == BLEND_NORMAL && eq(n.F,n.H) && eq(n.F,n.C) && eq(n.H,n.G) && neq(n.F, n.p2_p0) && neq(n.H, n.p0_p2)
@@ -1741,8 +1744,8 @@ void main()
   res = weakCorners(res, weak);                                                 // 1, weak corners
   res = lineThroughAA(res, xbrz, contrast, B, D, F, H, pairSq, dEB, dED, dEF, dEH);  // 8
   res = closedPixel(res, A, B, C, D, E, F, G, H, I);                            // 10
-  res = tilesBetweenWalls(res, coord, A, B, C, D, E, F, G, H, I);               // 13
-  res = lineInOtherColor(res, coord, A, B, C, D, E, F, G, H, I, pairSq, dE4Sq, dEB, dED, dEF, dEH);  // 16, 18
+  res = tilesBetweenWalls(res, A, B, C, D, E, F, G, H, I);                      // 13
+  res = lineInOtherColor(res, A, B, C, D, E, F, G, H, I, pairSq, dE4Sq, dEB, dED, dEF, dEH);  // 16, 18
   if (CRISP_RULES)                                                              // 32 & 33
   {
     vec4 eqPair = vec4(float(eq(B, D)), float(eq(B, F)), float(eq(F, H)), float(eq(H, D)));

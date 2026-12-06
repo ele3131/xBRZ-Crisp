@@ -84,8 +84,9 @@ bool alike(vec3 a, vec3 b) { return withinEqY255(a, b, XBRZ_ALIKE); }
 // breaks exact ties by color order (Y, Cb, Cr) so rotations and reflections pick the same color.
 float pickSecond(float d1, float d2, vec3 c1, vec3 c2)
 {
-  if (d1 + TIE_EPS < d2) return 0.0;
-  if (d2 + TIE_EPS < d1) return 1.0;
+  float eps = tieEps(max(d1, d2));
+  if (d1 + eps < d2) return 0.0;
+  if (d2 + eps < d1) return 1.0;
   if (abs(c1.x - c2.x) > SAFE_EPS) return float(c2.x < c1.x);
   if (abs(c1.y - c2.y) > SAFE_EPS) return float(c2.y < c1.y);
   return float(c2.z < c1.z);
@@ -333,8 +334,8 @@ void main()
   res = weakCorners(res, weak);                                                 // 1, weak corners
   res = lineThroughAA(res, xbrz, contrast, B, D, F, H, pairSq, dEB, dED, dEF, dEH);  // 8
   res = closedPixel(res, A, B, C, D, E, F, G, H, I);                            // 10
-  res = tilesBetweenWalls(res, coord, A, B, C, D, E, F, G, H, I);               // 13
-  res = lineInOtherColor(res, coord, A, B, C, D, E, F, G, H, I, pairSq, dE4Sq, dEB, dED, dEF, dEH);  // 16, 18
+  res = tilesBetweenWalls(res, A, B, C, D, E, F, G, H, I);                      // 13
+  res = lineInOtherColor(res, A, B, C, D, E, F, G, H, I, pairSq, dE4Sq, dEB, dED, dEF, dEH);  // 16, 18
   if (CRISP_RULES)                                                              // 32 & 33
   {
     vec4 eqPair = vec4(float(eq(B, D)), float(eq(B, F)), float(eq(F, H)), float(eq(H, D)));

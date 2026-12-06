@@ -178,7 +178,7 @@ float tileStripeReg(vec3 E, vec3 P1, vec3 Q, vec3 Q2, vec3 O, vec3 O2, vec3 T0, 
   return float(wallQ && wallO && tiles);
 }
 
-vec4 tilesBetweenWalls(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I)
+vec4 tilesBetweenWalls(vec4 res, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I)
 {
   if (!(CRISP_RULES && max(max(res.x, res.y), max(res.z, res.w)) >= 128.0))
     return res;
@@ -203,7 +203,7 @@ vec4 tilesBetweenWalls(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec
 // ============================================================================================
 // 16 and 18. Line in another color
 // ============================================================================================
-vec4 lineInOtherColor(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I,
+vec4 lineInOtherColor(vec4 res, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I,
                       vec4 pairSq, vec4 dE4Sq, float dEB, float dED, float dEF, float dEH)
 {
   if (XBRZ_MINC <= 0.0)

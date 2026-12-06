@@ -2,7 +2,7 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
                         out vec4 weak, out vec4 haveShallowLine, out vec4 haveSteepLine)
 {
   weak = vec4(equal(blendResult, vec4(3.0)));
-  if (max(max(info.x, info.y), max(info.z, info.w)) >= 128.0 || dot(weak, vec4(1.0)) > 0.0)
+  if (max(max(info.x, info.y), max(info.z, info.w)) >= BIT_BLOCKED || dot(weak, vec4(1.0)) > 0.0)
   {
     vec4 blocked = p0IsBlocked(info);
     info -= BIT_BLOCKED * blocked;
@@ -92,8 +92,8 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
           vec4 flatOpp2 = vec4(sEF2 * sEH2, sED2 * sEH2, sED2 * sEB2, sEF2 * sEB2);
           vec4 samePair2 = vec4(float(withinEqY255(gCB, gCD, 20.0)), float(withinEqY255(gCB, gCF, 20.0)),
                                 float(withinEqY255(gCF, gCH, 20.0)), float(withinEqY255(gCH, gCD, 20.0)));
-          float dLB2 = gCB.x - gCE.x, dLD2 = gCD.x - gCE.x;
-          float dLF2 = gCF.x - gCE.x, dLH2 = gCH.x - gCE.x;
+          float dLB2 = 16.0 * (gCB.x - gCE.x), dLD2 = 16.0 * (gCD.x - gCE.x);
+          float dLF2 = 16.0 * (gCF.x - gCE.x), dLH2 = 16.0 * (gCH.x - gCE.x);
           vec4 samePol2 = vec4(greaterThanEqual(vec4(dLB2 * dLD2, dLB2 * dLF2, dLF2 * dLH2, dLH2 * dLD2), vec4(0.0)));
           meet = max(meet, m21 * max((1.0 - flatOpp2) * samePol2, samePair2));
         }

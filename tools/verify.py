@@ -587,10 +587,47 @@ class HeadlessGLES:
         self.egl.eglTerminate(self.dpy)
 
 
+def _iter_balanced_calls(code: str, name_re: re.Pattern):
+    """Yield (call_name, arg_str) for every call matching name_re with arbitrary nested parentheses."""
+    for m in name_re.finditer(code):
+        open_idx = m.end() - 1
+        depth = 1
+        i = open_idx + 1
+        n = len(code)
+        while i < n and depth > 0:
+            ch = code[i]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            i += 1
+        if depth == 0:
+            yield m.group(1), code[open_idx + 1 : i - 1]
+
+
+def _split_top_level_args(arg_str: str) -> list[str]:
+    """Split a balanced argument list by top-level commas."""
+    parts = []
+    depth = 0
+    start = 0
+    for i, ch in enumerate(arg_str):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(arg_str[start:i].strip())
+            start = i + 1
+    parts.append(arg_str[start:].strip())
+    return parts
+
+
 def check_static_lint() -> None:
     bad_p = re.compile(r"\b(?:vec[234]|ivec[234]|bvec[234]|float|int|bool)\s+P\b")
-    bad_num_flag = re.compile(r"\bFLAG\s*\((?:[^()]|\([^()]*\))*,\s*[0-9]+(?:\.[0-9]*)?\s*\)")
-    bad_match_p0 = re.compile(r"\bp0(?:ActiveCut|CutNoWeak|DrawsLine|IsBlocked|IsTone|IsLine45)\s*\([^)]*\b(?:gI[A-Z]|res[0-9]?)\b")
+    flag_call = re.compile(r"\b(FLAG)\s*\(")
+    num_lit = re.compile(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[fFuU]?$")
+    p0_call = re.compile(r"\b(p0(?:ActiveCut|CutNoWeak|DrawsLine|IsBlocked|IsTone|IsLine45))\s*\(")
+    p0_allowed = re.compile(r"\b(?:w0|W0_RAW|W0_AT)\b")
     fn_macro_def = re.compile(r"^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)\(")
     ubo_syms = ("XBRZ_TOL", "XBRZ_DOM", "XBRZ_STEEP", "XBRZ_MINC", "XBRZ_DIAG", "TOL_E", "DOM_E", "STEEP_E")
     fn_macros = set()
@@ -614,10 +651,17 @@ def check_static_lint() -> None:
                 code = raw.split("//", 1)[0]
                 if bad_p.search(code):
                     raise RuntimeError(f"Macro shadowing `P` variable/param in {fn}:{lineno}: {line.strip()}")
-                if bad_num_flag.search(code):
-                    raise RuntimeError(f"Numeric FLAG literal in {fn}:{lineno}: {line.strip()}")
-                if fn.startswith("match") and bad_match_p0.search(code):
-                    raise RuntimeError(f"pass0 schema helper p0* applied to post-resolve word in {fn}:{lineno}: {line.strip()}")
+                if not code.lstrip().startswith("#"):
+                    for _, arg_str in _iter_balanced_calls(code, flag_call):
+                        args = _split_top_level_args(arg_str)
+                        if len(args) >= 2 and num_lit.match(args[1]):
+                            raise RuntimeError(f"Numeric FLAG literal in {fn}:{lineno}: {line.strip()}")
+                    if fn.startswith("match"):
+                        for _, arg_str in _iter_balanced_calls(code, p0_call):
+                            if not p0_allowed.search(arg_str):
+                                raise RuntimeError(
+                                    f"pass0 schema helper p0* must receive w0/W0_RAW/W0_AT in {fn}:{lineno}: {line.strip()}"
+                                )
                 if bad_ubo_arg and not code.lstrip().startswith("#") and bad_ubo_arg.search(code):
                     raise RuntimeError(
                         f"UBO parameter macro passed to function-like macro in {fn}:{lineno} "

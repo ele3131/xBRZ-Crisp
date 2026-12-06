@@ -123,7 +123,7 @@ vec4 p0CutNoWeak(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(
 vec4 p0DrawsLine(vec4 w) { return p0ActiveCut(w) * FLAG(w, BIT_LINE); }
 vec4 p0IsBlocked(vec4 w) { return step(BIT_BLOCKED, w); }
 vec4 p0IsTone(vec4 w)    { return FLAG(w, BIT_TONE); }
-vec4 p0IsLine45(vec4 w)  { return FLAG(w, BIT_LINE) * vec4(lessThan(w, vec4(15.5))); }
+vec4 p0IsLine45(vec4 w)  { return FLAG(w, BIT_LINE) * (1.0 - FLAG(w, BIT_SHALLOW)) * (1.0 - FLAG(w, BIT_STEEP)); }
 
 // ---- Schema post-resolve (INFO / res): bit 5 = BIT_LONG3 / BIT_ARC45, bit 7 = BIT_LONG4, 5+7 = BIT_ARC21 ----
 vec4 rCut(vec4 w)         { return cut4(w); }
@@ -144,7 +144,7 @@ vec4 opp4(vec4 v)   { return v.zwxy; }
 vec4 cardSameV(vec4 iB, vec4 iD, vec4 iF, vec4 iH) { return vec4(iB.x, iF.y, iH.z, iD.w); }
 vec4 cardSameH(vec4 iB, vec4 iD, vec4 iF, vec4 iH) { return vec4(iD.x, iB.y, iF.z, iH.w); }
 
-// Opposite-corner index in the 4 cardinal neighbors (faces E across the shared edge)
+// Opposite-corner index (index + 2 mod 4) in each cardinal neighbor, i.e. the corner at the opposite end of the shared edge
 vec4 cardOppV(vec4 iB, vec4 iD, vec4 iF, vec4 iH)  { return vec4(iB.z, iF.w, iH.x, iD.y); }
 vec4 cardOppH(vec4 iB, vec4 iD, vec4 iF, vec4 iH)  { return vec4(iD.z, iB.w, iF.x, iH.y); }
 
@@ -189,8 +189,10 @@ const float SAFE_EPS = 1e-4;
 // keeping 1e-5 in FP32 preserves exact parity on 183 active cut boundaries across the 55-scene suite).
 #if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
 const float TIE_EPS = 1e-4;
+float tieEps(float d) { return max(TIE_EPS, 1e-3 * d); }
 #else
 const float TIE_EPS = 1e-5;
+float tieEps(float d) { return TIE_EPS; }
 #endif
 
 bool withinY255(vec3 a, vec3 b, float lim)
@@ -401,8 +403,9 @@ bool triGt(float a, float b, float k2, float c)
 
 bool pickSecSq(float dPri, float dSec, vec3 cPri, vec3 cSec)
 {
-  if (dSec + TIE_EPS < dPri) return true;
-  if (dPri + TIE_EPS < dSec) return false;
+  float eps = tieEps(max(dPri, dSec));
+  if (dSec + eps < dPri) return true;
+  if (dPri + eps < dSec) return false;
   if (abs(cPri.x - cSec.x) > SAFE_EPS) return cSec.x < cPri.x;
   if (abs(cPri.y - cSec.y) > SAFE_EPS) return cSec.y < cPri.y;
   return cSec.z < cPri.z;
@@ -1292,11 +1295,16 @@ vec4 tieRamp(vec4 res, vec4 m39)
 // ---- Rule 40: a dot separates what is around it ----
 #define XBRZ_DOT40 40.0
 #define XBRZ_DOTK40 8.0
+bool colorLess40(vec3 a, vec3 b)
+{
+  if (abs(a.x - b.x) > SAFE_EPS) return a.x < b.x;
+  if (abs(a.y - b.y) > SAFE_EPS) return a.y < b.y;
+  return a.z < b.z;
+}
 bool dot40(vec2 n, vec3 c, vec3 K)
 {
   float lk = K.x;
   if (c.x >= lk || withinY255(c, K, XBRZ_DOT40)) return false;
-  float g = 0.0;
   vec2 r[8];
   r[0] = vec2(-1.0, -1.0); r[1] = vec2(0.0, -1.0); r[2] = vec2(1.0, -1.0); r[3] = vec2(1.0, 0.0);
   r[4] = vec2(1.0, 1.0); r[5] = vec2(0.0, 1.0); r[6] = vec2(-1.0, 1.0); r[7] = vec2(-1.0, 0.0);
@@ -1304,21 +1312,43 @@ bool dot40(vec2 n, vec3 c, vec3 K)
   if (withinY255(c, q, XBRZ_DOT40)) return false;
   bool qk = withinY255(q, K, XBRZ_DOTK40);
   if (!qk && q.x <= lk) return false;
-  float nc = 1.0;
-  vec3 u0 = K, u1 = K, u2 = K;
+  vec3 p8[8];
+  bool k8[8];
+  float g = 0.0;
   bool prev = qk;
+  bool hasU1 = false;
+  vec3 u1 = K;
   for (int i = 0; i < 8; i++)
   {
     vec3 p = i == 7 ? q : at3x3(n + r[i]);
     if (i < 7 && withinY255(c, p, XBRZ_DOT40)) return false;
     bool k = i == 7 ? qk : withinY255(p, K, XBRZ_DOTK40);
-    bool fresh = !k && (nc < 1.5 || !withinY255(p, u1, XBRZ_DOTK40)) && (nc < 2.5 || !withinY255(p, u2, XBRZ_DOTK40));
-    if (fresh) { if (nc > 2.5) return false; if (nc < 1.5) u1 = p; else u2 = p; nc += 1.0; }
-    if (k && !prev) g += 1.0;
     if (!k && p.x <= lk) return false;
+    if (k && !prev) g += 1.0;
     prev = k;
+    p8[i] = p;
+    k8[i] = k;
+    if (!k && (!hasU1 || colorLess40(p, u1))) { u1 = p; hasU1 = true; }
   }
-  return g > 1.5;
+  if (g <= 1.5) return false;
+  if (!hasU1) return true;
+  bool hasU2 = false;
+  vec3 u2 = u1;
+  for (int i = 0; i < 8; i++)
+  {
+    if (!k8[i] && !withinY255(p8[i], u1, XBRZ_DOTK40) && (!hasU2 || colorLess40(p8[i], u2)))
+    {
+      u2 = p8[i];
+      hasU2 = true;
+    }
+  }
+  if (!hasU2) return true;
+  for (int i = 0; i < 8; i++)
+  {
+    if (!k8[i] && !withinY255(p8[i], u1, XBRZ_DOTK40) && !withinY255(p8[i], u2, XBRZ_DOTK40))
+      return false;
+  }
+  return true;
 }
 vec4 dots40(vec4 res, float minSideSq, vec4 pairSq)
 {

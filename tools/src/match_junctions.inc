@@ -349,11 +349,16 @@ vec4 tieRamp(vec4 res, vec4 m39)
 // ---- Rule 40: a dot separates what is around it ----
 #define XBRZ_DOT40 40.0
 #define XBRZ_DOTK40 8.0
+bool colorLess40(vec3 a, vec3 b)
+{
+  if (abs(a.x - b.x) > SAFE_EPS) return a.x < b.x;
+  if (abs(a.y - b.y) > SAFE_EPS) return a.y < b.y;
+  return a.z < b.z;
+}
 bool dot40(vec2 n, vec3 c, vec3 K)
 {
   float lk = K.x;
   if (c.x >= lk || withinY255(c, K, XBRZ_DOT40)) return false;
-  float g = 0.0;
   vec2 r[8];
   r[0] = vec2(-1.0, -1.0); r[1] = vec2(0.0, -1.0); r[2] = vec2(1.0, -1.0); r[3] = vec2(1.0, 0.0);
   r[4] = vec2(1.0, 1.0); r[5] = vec2(0.0, 1.0); r[6] = vec2(-1.0, 1.0); r[7] = vec2(-1.0, 0.0);
@@ -361,21 +366,43 @@ bool dot40(vec2 n, vec3 c, vec3 K)
   if (withinY255(c, q, XBRZ_DOT40)) return false;
   bool qk = withinY255(q, K, XBRZ_DOTK40);
   if (!qk && q.x <= lk) return false;
-  float nc = 1.0;
-  vec3 u0 = K, u1 = K, u2 = K;
+  vec3 p8[8];
+  bool k8[8];
+  float g = 0.0;
   bool prev = qk;
+  bool hasU1 = false;
+  vec3 u1 = K;
   for (int i = 0; i < 8; i++)
   {
     vec3 p = i == 7 ? q : at3x3(n + r[i]);
     if (i < 7 && withinY255(c, p, XBRZ_DOT40)) return false;
     bool k = i == 7 ? qk : withinY255(p, K, XBRZ_DOTK40);
-    bool fresh = !k && (nc < 1.5 || !withinY255(p, u1, XBRZ_DOTK40)) && (nc < 2.5 || !withinY255(p, u2, XBRZ_DOTK40));
-    if (fresh) { if (nc > 2.5) return false; if (nc < 1.5) u1 = p; else u2 = p; nc += 1.0; }
-    if (k && !prev) g += 1.0;
     if (!k && p.x <= lk) return false;
+    if (k && !prev) g += 1.0;
     prev = k;
+    p8[i] = p;
+    k8[i] = k;
+    if (!k && (!hasU1 || colorLess40(p, u1))) { u1 = p; hasU1 = true; }
   }
-  return g > 1.5;
+  if (g <= 1.5) return false;
+  if (!hasU1) return true;
+  bool hasU2 = false;
+  vec3 u2 = u1;
+  for (int i = 0; i < 8; i++)
+  {
+    if (!k8[i] && !withinY255(p8[i], u1, XBRZ_DOTK40) && (!hasU2 || colorLess40(p8[i], u2)))
+    {
+      u2 = p8[i];
+      hasU2 = true;
+    }
+  }
+  if (!hasU2) return true;
+  for (int i = 0; i < 8; i++)
+  {
+    if (!k8[i] && !withinY255(p8[i], u1, XBRZ_DOTK40) && !withinY255(p8[i], u2, XBRZ_DOTK40))
+      return false;
+  }
+  return true;
 }
 vec4 dots40(vec4 res, float minSideSq, vec4 pairSq)
 {

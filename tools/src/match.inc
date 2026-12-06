@@ -115,8 +115,9 @@ bool triGt(float a, float b, float k2, float c)
 
 bool pickSecSq(float dPri, float dSec, vec3 cPri, vec3 cSec)
 {
-  if (dSec + TIE_EPS < dPri) return true;
-  if (dPri + TIE_EPS < dSec) return false;
+  float eps = tieEps(max(dPri, dSec));
+  if (dSec + eps < dPri) return true;
+  if (dPri + eps < dSec) return false;
   if (abs(cPri.x - cSec.x) > SAFE_EPS) return cSec.x < cPri.x;
   if (abs(cPri.y - cSec.y) > SAFE_EPS) return cSec.y < cPri.y;
   return cSec.z < cPri.z;

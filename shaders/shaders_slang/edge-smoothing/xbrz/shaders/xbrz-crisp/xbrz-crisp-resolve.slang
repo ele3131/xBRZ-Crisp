@@ -133,8 +133,10 @@ const float SAFE_EPS = 1e-4;
 // keeping 1e-5 in FP32 preserves exact parity on 183 active cut boundaries across the 55-scene suite).
 #if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
 const float TIE_EPS = 1e-4;
+float tieEps(float d) { return max(TIE_EPS, 1e-3 * d); }
 #else
 const float TIE_EPS = 1e-5;
+float tieEps(float d) { return TIE_EPS; }
 #endif
 
 bool withinY255(vec3 a, vec3 b, float lim)
@@ -190,7 +192,7 @@ vec4 p0CutNoWeak(vec4 w) { vec4 bl = BLEND(w); return vec4(greaterThan(bl, vec4(
 vec4 p0DrawsLine(vec4 w) { return p0ActiveCut(w) * FLAG(w, BIT_LINE); }
 vec4 p0IsBlocked(vec4 w) { return step(BIT_BLOCKED, w); }
 vec4 p0IsTone(vec4 w)    { return FLAG(w, BIT_TONE); }
-vec4 p0IsLine45(vec4 w)  { return FLAG(w, BIT_LINE) * vec4(lessThan(w, vec4(15.5))); }
+vec4 p0IsLine45(vec4 w)  { return FLAG(w, BIT_LINE) * (1.0 - FLAG(w, BIT_SHALLOW)) * (1.0 - FLAG(w, BIT_STEEP)); }
 
 // ---- Schema post-resolve (INFO / res): bit 5 = BIT_LONG3 / BIT_ARC45, bit 7 = BIT_LONG4, 5+7 = BIT_ARC21 ----
 vec4 rCut(vec4 w)         { return cut4(w); }
@@ -211,7 +213,7 @@ vec4 opp4(vec4 v)   { return v.zwxy; }
 vec4 cardSameV(vec4 iB, vec4 iD, vec4 iF, vec4 iH) { return vec4(iB.x, iF.y, iH.z, iD.w); }
 vec4 cardSameH(vec4 iB, vec4 iD, vec4 iF, vec4 iH) { return vec4(iD.x, iB.y, iF.z, iH.w); }
 
-// Opposite-corner index in the 4 cardinal neighbors (faces E across the shared edge)
+// Opposite-corner index (index + 2 mod 4) in each cardinal neighbor, i.e. the corner at the opposite end of the shared edge
 vec4 cardOppV(vec4 iB, vec4 iD, vec4 iF, vec4 iH)  { return vec4(iB.z, iF.w, iH.x, iD.y); }
 vec4 cardOppH(vec4 iB, vec4 iD, vec4 iF, vec4 iH)  { return vec4(iD.z, iB.w, iF.x, iH.y); }
 
@@ -549,7 +551,7 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
           }
         }
       }
-      if (thinS == 0.0 && dot(m, cSh) > 0.0)
+      if (dot(m, cSh) > 0.0)
       {
         vec3 hPix = gHaveCardC ? (k == 0 ? gCD : (k == 1 ? gCB : (k == 2 ? gCF : gCH))) : at(h);
         if (withinY255(hPix, E0, XBRZ_THIN_TONE))
@@ -571,6 +573,7 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
           }
         }
       }
+      if (thinS > 0.0 && thinSh > 0.0) { thinS = 0.0; thinSh = 0.0; }
       thinN += m * (thinS + thinSh);
       thinSteep += m * (thinS > 0.0 ? 1.0 : 0.0);
     }
@@ -1238,7 +1241,7 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
                         out vec4 weak, out vec4 haveShallowLine, out vec4 haveSteepLine)
 {
   weak = vec4(equal(blendResult, vec4(3.0)));
-  if (max(max(info.x, info.y), max(info.z, info.w)) >= 128.0 || dot(weak, vec4(1.0)) > 0.0)
+  if (max(max(info.x, info.y), max(info.z, info.w)) >= BIT_BLOCKED || dot(weak, vec4(1.0)) > 0.0)
   {
     vec4 blocked = p0IsBlocked(info);
     info -= BIT_BLOCKED * blocked;
@@ -1328,8 +1331,8 @@ void evalBlockedAndTone(inout vec4 info, inout vec4 blendResult,
           vec4 flatOpp2 = vec4(sEF2 * sEH2, sED2 * sEH2, sED2 * sEB2, sEF2 * sEB2);
           vec4 samePair2 = vec4(float(withinEqY255(gCB, gCD, 20.0)), float(withinEqY255(gCB, gCF, 20.0)),
                                 float(withinEqY255(gCF, gCH, 20.0)), float(withinEqY255(gCH, gCD, 20.0)));
-          float dLB2 = gCB.x - gCE.x, dLD2 = gCD.x - gCE.x;
-          float dLF2 = gCF.x - gCE.x, dLH2 = gCH.x - gCE.x;
+          float dLB2 = 16.0 * (gCB.x - gCE.x), dLD2 = 16.0 * (gCD.x - gCE.x);
+          float dLF2 = 16.0 * (gCF.x - gCE.x), dLH2 = 16.0 * (gCH.x - gCE.x);
           vec4 samePol2 = vec4(greaterThanEqual(vec4(dLB2 * dLD2, dLB2 * dLF2, dLF2 * dLH2, dLH2 * dLD2), vec4(0.0)));
           meet = max(meet, m21 * max((1.0 - flatOpp2) * samePol2, samePair2));
         }

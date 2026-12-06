@@ -11,7 +11,7 @@ float cutFlags(Win n, vec2 line)
   return r;
 }
 
-float noLine(float r) { return mod(r, 4.0) + 8.0 * mod(floor(r / 8.0), 2.0); }
+float noLine(float r) { return BLEND(r) + BIT_SEC * FLAG(r, BIT_SEC); }
 
 // 33. Hole in a thick stroke
 float holeInStroke(Win n, float r)
@@ -29,8 +29,8 @@ float holeInStroke(Win n, float r)
 // 32. Lone pixel test redone on strong 2-color corners
 float lonePixelRedone(Win n, vec4 r, ivec4 b)
 {
-  vec4 bl = mod(r, 4.0);
-  float ln = mod(floor(r.z / 4.0), 2.0);
+  vec4 bl = BLEND(r);
+  float ln = FLAG(r.z, BIT_LINE);
   float c4 = min(n.dE.y, n.dE.z) * 255.0;
   if (bl.z > 0.0 && ln < 0.5 && !((eq(n.E,n.D) && !eq(n.E,n.m2_p0)) || (eq(n.E,n.B) && !eq(n.E,n.p0_m2))) && bl.y == 0.0 && bl.w == 0.0
       && c4 >= 64.0 && b.z == BLEND_NORMAL && eq(n.F,n.H) && eq(n.F,n.C) && eq(n.H,n.G) && neq(n.F, n.p2_p0) && neq(n.H, n.p0_p2)

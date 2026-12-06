@@ -356,9 +356,9 @@ void main()
   }
 
   // Exact smoothstep(-INV_SQRT2, INV_SQRT2, d_raw): d is already multiplied by INV_SQRT2.
-  // sdCornerArc * scArc <= d_lin always; for BIT_ARC21 (word >= 181 > 159.5), dp > -0.5 implies d_lin > -1.0.
   MP vec4 t = isCut * clamp(d + 0.5, 0.0, 1.0);
 //#crisp{
+  // sdCornerArc * scArc <= d_lin always; for BIT_ARC21 (word >= 181 > 159.5), dp > -0.5 implies d_lin > -1.0.
   bool mayArc21 = hasHiFlags && any(greaterThan(rawInfo, vec4(159.5 / 255.0)));
   if (dot(t, vec4(1.0)) <= 0.0057)
   {

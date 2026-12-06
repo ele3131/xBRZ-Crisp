@@ -175,7 +175,7 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
           }
         }
       }
-      if (thinS == 0.0 && dot(m, cSh) > 0.0)
+      if (dot(m, cSh) > 0.0)
       {
         vec3 hPix = gHaveCardC ? (k == 0 ? gCD : (k == 1 ? gCB : (k == 2 ? gCF : gCH))) : at(h);
         if (withinY255(hPix, E0, XBRZ_THIN_TONE))
@@ -197,6 +197,7 @@ void evalSteps14(vec4 blendResult, vec4 line, vec4 haveSteepLine, vec4 haveShall
           }
         }
       }
+      if (thinS > 0.0 && thinSh > 0.0) { thinS = 0.0; thinSh = 0.0; }
       thinN += m * (thinS + thinSh);
       thinSteep += m * (thinS > 0.0 ? 1.0 : 0.0);
     }
