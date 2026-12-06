@@ -9,9 +9,9 @@
       // Depth-sensitive weighting when 2+ corners overlap at the same output subpixel:
       // prefer the deeper half-plane (larger signed distance d) to prevent AA fringe bleed.
 #if __VERSION__ >= 300
-      vec4 dAct = mix(vec4(-1e4), d, greaterThan(isCut, vec4(0.5)));
+      vec4 dAct = mix(vec4(-1e4), d, greaterThan(ratios, vec4(0.0)));
 #else
-      vec4 dAct = vec4(isCut.x > 0.5 ? d.x : -1e4, isCut.y > 0.5 ? d.y : -1e4, isCut.z > 0.5 ? d.z : -1e4, isCut.w > 0.5 ? d.w : -1e4);
+      vec4 dAct = vec4(ratios.x > 0.0 ? d.x : -1e4, ratios.y > 0.0 ? d.y : -1e4, ratios.z > 0.0 ? d.z : -1e4, ratios.w > 0.0 ? d.w : -1e4);
 #endif
       float dMax = max(max(dAct.x, dAct.y), max(dAct.z, dAct.w));
       MP vec4 dw = clamp(1.0 - (dMax - d), 0.0, 1.0);

@@ -212,7 +212,9 @@ def slang_pass1_vertex() -> str:
 layout(location = 0) in vec4 Position;
 layout(location = 1) in vec2 TexCoord;
 layout(location = 0) out vec2 vPx;
+//#crisp{
 layout(location = 1) out vec2 vScale;
+//#crisp}
 layout(location = 2) out vec4 vScK;
 
 void main()
@@ -226,7 +228,9 @@ void main()
    vec2 sc = params.OutputSize.xy / origSz;
    float scArea = (sc.x * sc.y) * 0.7071067811865475;
    float sx2 = sc.x * sc.x, sy2 = sc.y * sc.y;
+//#crisp{
    vScale = sc;
+//#crisp}
    vScK = vec4(scArea * inversesqrt(vec3(sx2 + sy2, 4.0 * sx2 + sy2, sx2 + 4.0 * sy2)), scArea);
 }"""
 
@@ -417,7 +421,9 @@ layout(std140, set = 0, binding = 0) uniform UBO
 
 #pragma stage fragment
 layout(location = 0) in vec2 vPx;
+//#crisp{{
 layout(location = 1) in vec2 vScale;
+//#crisp}}
 layout(location = 2) in vec4 vScK;
 layout(location = 0) out vec4 FragColor;
 #define FRAG_OUT FragColor
@@ -439,9 +445,11 @@ layout(set = 0, binding = 3) uniform sampler2D xbrz_crisp_refpass;
 #define INFO_CENTER texelFetch(Source, ipx, 0)""",
             "@PASS1_COORDS@": """  ivec2 maxOrig = ivec2(ORIG_SIZE.xy) - ivec2(1);
   ivec2 ipx = clamp(ivec2(floor(vPx)), ivec2(0), maxOrig);""",
-            "@PASS1_POS@": """  vec2 scale = vScale;
-  vec3 scK = vScK.xyz;
+            "@PASS1_POS@": """//#crisp{
+  vec2 scale = vScale;
   float scArea = vScK.w;
+//#crisp}
+  vec3 scK = vScK.xyz;
   vec2 pos = clamp(vPx - vec2(ipx), vec2(0.0), vec2(1.0)) - vec2(0.5);""",
         }
 
@@ -669,9 +677,11 @@ uniform COMPAT_PRECISION vec2 PassPrev4InputSize;
   vec2 coord = (ipxF + vec2(0.5)) * srcInv;
   vec2 ocoord = (ipxF + vec2(0.5)) * origInv;
 #endif""",
-        "@PASS1_POS@": """  vec2 scale = TEX0.zw;
-  vec3 scK = TEX1.xyz;
+        "@PASS1_POS@": """//#crisp{
+  vec2 scale = TEX0.zw;
   float scArea = TEX1.w;
+//#crisp}
+  vec3 scK = TEX1.xyz;
 #if __VERSION__ >= 300
   vec2 pos = clamp(vTexCoord - vec2(ipx), vec2(0.0), vec2(1.0)) - vec2(0.5);
 #else

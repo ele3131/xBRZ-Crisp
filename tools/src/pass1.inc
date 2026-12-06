@@ -95,7 +95,6 @@ void main()
         return;
       }
       vec4 d = d45;
-      MP vec4 isCut = isC;
 #if __VERSION__ >= 300
       MP vec4 secondPix = vec4((iw45 >> 3u) & 1u);
 #else
@@ -188,23 +187,21 @@ void main()
 //#crisp{
   // sdCornerArc * scArc <= d_lin always; for BIT_ARC21 (word >= 181 > 159.5), dp > -0.5 implies d_lin > -1.0.
   bool mayArc21 = hasHiFlags && any(greaterThan(rawInfo, vec4(159.5 / 255.0)));
-  if (dot(t, vec4(1.0)) <= 0.0057)
+  MP vec4 act21 = vec4(0.0);
+  MP float n21 = 0.0;
+  if (mayArc21)
   {
-    if (!mayArc21)
-    {
-      FRAG_OUT = vec4(P_CENTER, 1.0);
-      return;
-    }
 #if __VERSION__ >= 300
-    MP vec4 a21Pre = vec4(equal(iw & uvec4(164u), uvec4(164u))) * vec4(greaterThan(d, vec4(-1.0)));
+    act21 = vec4(equal(iw & uvec4(164u), uvec4(164u))) * vec4(greaterThan(d, vec4(-1.0)));
 #else
-    MP vec4 a21Pre = doLineBlend * FLAG(info, BIT_LONG3) * FLAG(info, BIT_LONG4) * vec4(greaterThan(d, vec4(-1.0)));
+    act21 = doLineBlend * FLAG(info, BIT_LONG3) * FLAG(info, BIT_LONG4) * vec4(greaterThan(d, vec4(-1.0)));
 #endif
-    if (dot(a21Pre, vec4(1.0)) < 0.5)
-    {
-      FRAG_OUT = vec4(P_CENTER, 1.0);
-      return;
-    }
+    n21 = dot(act21, vec4(1.0));
+  }
+  if (dot(t, vec4(1.0)) <= 0.0057 && n21 < 0.5)
+  {
+    FRAG_OUT = vec4(P_CENTER, 1.0);
+    return;
   }
 //#crisp}
 //#plain   if (dot(t, vec4(1.0)) <= 1e-4)
@@ -248,36 +245,27 @@ void main()
     }
     t = isCut * clamp(d + 0.5, 0.0, 1.0);
   }
-  if (mayArc21)
+  if (n21 > 0.0)
   {
-#if __VERSION__ >= 300
-    MP vec4 act21 = vec4(equal(iw & uvec4(164u), uvec4(164u))) * vec4(greaterThan(d, vec4(-1.0)));
-#else
-    MP vec4 act21 = doLineBlend * FLAG(info, BIT_LONG3) * FLAG(info, BIT_LONG4) * vec4(greaterThan(d, vec4(-1.0)));
-#endif
-    MP float n21 = dot(act21, vec4(1.0));
-    if (n21 > 0.0)
+    if (n21 < 1.5)
     {
-      if (n21 < 1.5)
-      {
-        bool isSh = dot(haveShallowLine, act21) > 0.5;
-        float cpx = dot(isSh ? px : py, act21);
-        float cpy = dot(isSh ? py : px, act21);
-        bool isH = dot(vec4(1.0, 0.0, 1.0, 0.0), act21) > 0.5;
-        vec2 sc = (isH == isSh) ? scale : scale.yx;
-        float d1 = sdParab21(cpx, cpy, sc, scArea);
-        d = mix(d, vec4(d1), act21);
-      }
-      else
-      {
-        vec2 sc_x = scale, sc_y = scale.yx;
-        if (act21.x > 0.5) d.x = haveShallowLine.x > 0.5 ? sdParab21(px.x, py.x, sc_x, scArea) : sdParab21(py.x, px.x, sc_y, scArea);
-        if (act21.y > 0.5) d.y = haveShallowLine.y > 0.5 ? sdParab21(px.y, py.y, sc_y, scArea) : sdParab21(py.y, px.y, sc_x, scArea);
-        if (act21.z > 0.5) d.z = haveShallowLine.z > 0.5 ? sdParab21(px.z, py.z, sc_x, scArea) : sdParab21(py.z, px.z, sc_y, scArea);
-        if (act21.w > 0.5) d.w = haveShallowLine.w > 0.5 ? sdParab21(px.w, py.w, sc_y, scArea) : sdParab21(py.w, px.w, sc_x, scArea);
-      }
-      t = isCut * clamp(d + 0.5, 0.0, 1.0);
+      bool isSh = dot(haveShallowLine, act21) > 0.5;
+      float cpx = dot(isSh ? px : py, act21);
+      float cpy = dot(isSh ? py : px, act21);
+      bool isH = dot(vec4(1.0, 0.0, 1.0, 0.0), act21) > 0.5;
+      vec2 sc = (isH == isSh) ? scale : scale.yx;
+      float d1 = sdParab21(cpx, cpy, sc, scArea);
+      d = mix(d, vec4(d1), act21);
     }
+    else
+    {
+      vec2 sc_x = scale, sc_y = scale.yx;
+      if (act21.x > 0.5) d.x = haveShallowLine.x > 0.5 ? sdParab21(px.x, py.x, sc_x, scArea) : sdParab21(py.x, px.x, sc_y, scArea);
+      if (act21.y > 0.5) d.y = haveShallowLine.y > 0.5 ? sdParab21(px.y, py.y, sc_y, scArea) : sdParab21(py.y, px.y, sc_x, scArea);
+      if (act21.z > 0.5) d.z = haveShallowLine.z > 0.5 ? sdParab21(px.z, py.z, sc_x, scArea) : sdParab21(py.z, px.z, sc_y, scArea);
+      if (act21.w > 0.5) d.w = haveShallowLine.w > 0.5 ? sdParab21(px.w, py.w, sc_y, scArea) : sdParab21(py.w, px.w, sc_x, scArea);
+    }
+    t = isCut * clamp(d + 0.5, 0.0, 1.0);
   }
 //#crisp}
 
