@@ -11,12 +11,10 @@ const float INV_SQRT2 = 0.7071067811865475;
 #endif
 #define XBRZ_TIPK 0.1  // 23. a loose pixel's tip: the cut line moves out by this
 
-// Exact C1 signed distance to the corner chip outside a quarter-circle of radius r
-// centered at (c, c) where c = 0.5 - r, tangent to y = 0.5 at (c, 0.5) and x = 0.5 at (0.5, c).
+// Exact C1 signed distance to the corner chip outside a circular arc of radius r centered at (c, c).
 // Exact D4-symmetric anisotropic scaling into output-pixel space (sc.x, sc.y) with zero AA bleed along flat walls.
-float sdCornerArc(float cpx, float cpy, float r, vec2 sc, float scA)
+float sdCornerArc(float cpx, float cpy, float c, float r, vec2 sc, float scA)
 {
-  float c = 0.5 - r;
   float dx = cpx - c, dy = cpy - c;
   float u = min(dx, dy);
   float p = step(0.0, u);
@@ -123,7 +121,18 @@ void main()
   vec4 isTip = vec4(equal(blendResult, vec4(3.0)));
 #endif
 
-  vec4 dPlain = mix(vec4(INV_SQRT2), vec4(INV_SQRT2 * (1.0 + XBRZ_TIPK)), isTip);
+  MP vec4 isPlain = isCut * (1.0 - doLineBlend);
+  MP vec4 isJoin21 = vec4(0.0);
+  if (hasHiFlags && dot(isPlain, vec4(1.0)) > 0.5)
+  {
+#if __VERSION__ >= 300
+    isJoin21 = vec4(equal(iw & uvec4(39u), uvec4(33u)));
+#else
+    if (any(greaterThan(info, vec4(31.5))))
+      isJoin21 = isPlain * vec4(lessThan(blendResult, vec4(1.5))) * FLAG(info, BIT_ARC45);
+#endif
+  }
+  vec4 dPlain = mix(mix(vec4(INV_SQRT2), vec4(INV_SQRT2 * (1.0 + XBRZ_TIPK)), isTip), vec4(0.0), isJoin21);
   vec4 d = (pSum - mix(dPlain, vec4(0.5), doLineBlend)) * scK.x;
   MP vec4 haveShallowLine = vec4(0.0);
   MP vec4 haveSteepLine = vec4(0.0);
@@ -233,25 +242,28 @@ void main()
       act45 = isSurv * doLineBlend * (1.0 - haveShallowLine) * (1.0 - haveSteepLine) * FLAG(info, BIT_ARC45) * (1.0 - FLAG(info, BIT_LONG4));
 #endif
   }
-  MP vec4 actArc = isSurv * (1.0 - doLineBlend) + act45;
+  MP vec4 actBoth = isSurv * doLineBlend * haveShallowLine * haveSteepLine;
+  MP vec4 actArc = isSurv * isPlain + act45 + actBoth;
   MP float nArc = dot(actArc, vec4(1.0));
   if (nArc > 0.0)
   {
-    MP vec4 rArc = mix(mix(vec4(1.0 - INV_SQRT2), vec4(1.0 - INV_SQRT2 * (1.0 + XBRZ_TIPK)), isTip), vec4(0.5), act45);
+    MP vec4 actJoin = isSurv * isJoin21;
+    MP vec4 rArc = mix(mix(mix(mix(vec4(1.0 - INV_SQRT2), vec4(1.0 - INV_SQRT2 * (1.0 + XBRZ_TIPK)), isTip), vec4(0.5), act45), vec4(1.0), actBoth), vec4(2.23606798), actJoin);
+    MP vec4 cArc = mix(vec4(0.5) - rArc, vec4(-1.5), actJoin);
     if (nArc < 1.5)
     {
       bool isH = dot(vec4(1.0, 0.0, 1.0, 0.0), actArc) > 0.5;
       vec2 sc = isH ? scale : scale.yx;
-      float d1 = sdCornerArc(dot(px, actArc), dot(py, actArc), dot(rArc, actArc), sc, scArea);
+      float d1 = sdCornerArc(dot(px, actArc), dot(py, actArc), dot(cArc, actArc), dot(rArc, actArc), sc, scArea);
       d = mix(d, vec4(d1), actArc);
     }
     else
     {
       vec2 sc_x = scale, sc_y = scale.yx;
-      if (actArc.x > 0.5) d.x = sdCornerArc(px.x, py.x, rArc.x, sc_x, scArea);
-      if (actArc.y > 0.5) d.y = sdCornerArc(px.y, py.y, rArc.y, sc_y, scArea);
-      if (actArc.z > 0.5) d.z = sdCornerArc(px.z, py.z, rArc.z, sc_x, scArea);
-      if (actArc.w > 0.5) d.w = sdCornerArc(px.w, py.w, rArc.w, sc_y, scArea);
+      if (actArc.x > 0.5) d.x = sdCornerArc(px.x, py.x, cArc.x, rArc.x, sc_x, scArea);
+      if (actArc.y > 0.5) d.y = sdCornerArc(px.y, py.y, cArc.y, rArc.y, sc_y, scArea);
+      if (actArc.z > 0.5) d.z = sdCornerArc(px.z, py.z, cArc.z, rArc.z, sc_x, scArea);
+      if (actArc.w > 0.5) d.w = sdCornerArc(px.w, py.w, cArc.w, rArc.w, sc_y, scArea);
     }
     t = isCut * clamp(d + 0.5, 0.0, 1.0);
   }

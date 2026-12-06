@@ -1784,7 +1784,7 @@ vec4 promote21Cont(vec4 res, vec4 pairSq)
 // ---- Phase 5: Precompute C1 curve tags (BIT_ARC45 & BIT_ARC21) once at 1x for zero-fetch pass1 ----
 struct TagXY { bool ok; vec4 wX, wY, lX, lY; };
 
-vec4 tagArc45(vec4 res, inout TagXY txy)
+vec4 tagArc45(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq, inout TagXY txy)
 {
   vec4 c45 = cut4(res) * rIsLine45(res);
   if (dot(c45, vec4(1.0)) > 0.5)
@@ -1799,7 +1799,53 @@ vec4 tagArc45(vec4 res, inout TagXY txy)
     vec4 stY = isStLine(txy.wY);
     // wXr === rotCW(wY) and wYr === rotCCW(wX): zero redundant flag decoding!
     vec4 cont = txy.lY + stY + rotCCW(txy.lX) + rotCCW(shX) + txy.lX + shX + rotCW(txy.lY) + rotCW(stY);
-    res += BIT_ARC45 * c45 * vec4(lessThan(cont, vec4(0.5)));
+    vec4 iso45 = c45 * vec4(lessThan(cont, vec4(0.5)));
+    if (dot(iso45, vec4(1.0)) > 0.5)
+    {
+      if (XBRZ_MINC > 0.0)
+      {
+        // Drop orphan 45-deg bubbles at 4-color intersections: all 4 sides >= 48, opposite 2x2 corner == 0,
+        // and the joined pair is farther apart (>= 75) than E is from either candidate.
+        vec4 cand4 = iso45 * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(48.0))))
+                   * vec4(greaterThan(pairSq, max(maxCornerSq, vec4(SQ255(75.0)))));
+        if (dot(cand4, vec4(1.0)) > 0.5)
+        {
+          ensureDiagInfo();
+          vec4 oppCut = cut4(vec4(gIA.z, gIC.w, gII.x, gIG.y));
+          vec4 drop4 = cand4 * (1.0 - oppCut);
+          if (dot(drop4, vec4(1.0)) > 0.5)
+          {
+            vec4 dA1 = vec4(
+              drop4.x > 0.5 ? min(distSqY(diagColor(vec2(-1.0, -1.0)), nD), distSqY(diagColor(vec2(-1.0, -1.0)), nB)) : 0.0,
+              drop4.y > 0.5 ? min(distSqY(diagColor(vec2( 1.0, -1.0)), nB), distSqY(diagColor(vec2( 1.0, -1.0)), nF)) : 0.0,
+              drop4.z > 0.5 ? min(distSqY(diagColor(vec2( 1.0,  1.0)), nF), distSqY(diagColor(vec2( 1.0,  1.0)), nH)) : 0.0,
+              drop4.w > 0.5 ? min(distSqY(diagColor(vec2(-1.0,  1.0)), nH), distSqY(diagColor(vec2(-1.0,  1.0)), nD)) : 0.0);
+            drop4 *= vec4(greaterThanEqual(dA1, vec4(SQ255(48.0))));
+            res *= 1.0 - drop4;
+            iso45 *= 1.0 - drop4;
+          }
+        }
+      }
+      res += BIT_ARC45 * iso45;
+    }
+  }
+  // Plain bevel (BLEND=1, BIT_LINE=0) flanked by converging 2:1 shallow & 1:2 steep cuts (e.g. 10x10 circles):
+  // tag with BIT_ARC45 (word 33/41, unused when BIT_LINE=0) so pass1 draws an exact C1 R=sqrt(5) circular arc.
+  if (XBRZ_MINC > 0.0)
+  {
+#if __VERSION__ >= 300
+    vec4 isPl = vec4(equal(uvec4(res) & uvec4(7u), uvec4(1u))) * vec4(lessThanEqual(pairSq, vec4(SQ255(30.0))));
+#else
+    vec4 isPl = cut4(res) * (1.0 - FLAG(res, BIT_LINE)) * vec4(lessThan(BLEND(res), vec4(1.5)))
+              * vec4(lessThanEqual(pairSq, vec4(SQ255(30.0))));
+#endif
+    if (dot(isPl, vec4(1.0)) > 0.5)
+    {
+      ensureDiagInfo();
+      vec4 wSh = vec4(gIC.z, gII.w, gIG.x, gIA.y);
+      vec4 wSt = vec4(gIG.z, gIA.w, gIC.x, gII.y);
+      res += BIT_ARC45 * isPl * isShLine(wSh) * isStLine(wSt);
+    }
   }
   return res;
 }
@@ -1922,7 +1968,7 @@ void main()
     vec4 res = floor(rawRes * 255.0 + 0.5);
     gHaveCardI = false; gHaveDiagI = false; gHaveDiagC = false;
     TagXY txy = TagXY(false, vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
-    res = tagArc45(res, txy);
+    res = tagArc45(res, vec4(0.0), vec4(0.0), vec4(0.0), txy);
     FRAG_OUT = tagArc21(res, vec4(0.0), txy) / 255.0;
     return;
   }
@@ -2255,12 +2301,18 @@ void main()
   if (dot(cut4(res), vec4(1.0)) > 0.0) res = pruneSolitaryNorm(res, pairSq, minCornerSq, minSideSq);
 
   // ---- Phase 5: Precompute C1 curve tags ----
-  TagXY txy = TagXY(false, vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
-  res = tagArc45(res, txy);
-  if (dot(cut4(res), vec4(1.0)) > 0.0) res = pruneIso45(res, pairSq, maxCornerSq);
-  vec4 samePair5 = vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))));
-  res = tagArc45Chord(res, samePair5, txy);
-  res = tagArc21(res, samePair5, txy);
+  if (dot(cut4(res), vec4(1.0)) > 0.0)
+  {
+    TagXY txy = TagXY(false, vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+    res = tagArc45(res, pairSq, minCornerSq, maxCornerSq, txy);
+    if (dot(cut4(res), vec4(1.0)) > 0.0)
+    {
+      res = pruneIso45(res, pairSq, maxCornerSq);
+      vec4 samePair5 = vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))));
+      res = tagArc45Chord(res, samePair5, txy);
+      res = tagArc21(res, samePair5, txy);
+    }
+  }
 
   FRAG_OUT = res / 255.0;
 }

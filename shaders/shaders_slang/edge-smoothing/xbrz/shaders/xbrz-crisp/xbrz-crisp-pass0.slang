@@ -20,15 +20,15 @@ precision highp int;
 //   point   (point.inc, point_checker46.inc)           : xBRZ 2x2 preprocessing, T-junction/dark-outline guards, Rules 31, 36, 46
 //   pass0   (pass0.inc)                                : xBRZ corner decisions, Rules 1-11, 13, 15, 16, 18, 30, 32, 33
 //   resolve (resolve.inc, resolve_steps14/junc20.inc)  : Rules 1 (weak), 2 (chain/meet), 9 (2nd), 14-15b (incl. convex-cap 3:1/4:1), 17, 19-21, 23, 24, 28, 29, 37 + lossless tombstone/provenance packing
-//   match   (match.inc, match_r26/r28/junc/strokes.inc): Rules 26, 28-28b, 38-41, 42b, 43-45, 48, 49 + orphan-2:1/swap/overlap/tunneling guards + C1 curve tags (ARC45, ARC45_H/V, ARC21, KNEE21, ARC31)
-//   pass1   (pass1.inc, pass1_blend.inc)               : Zero-neighbor-fetch output rasterization (45-deg, 2:1, 3:1, 4:1, small/thin, anisotropic C1 arcs, unified quadratic C1 curves, exact SDF union keepE)
+//   match   (match.inc, match_r26/r28/junc/strokes.inc): Rules 26, 28-28b, 38-41, 42b, 43-45, 48, 49 + orphan-2:1/4-color-ARC45/swap/overlap/tunneling guards + C1 curve tags (ARC45, join21, ARC45_H/V, ARC21, KNEE21, ARC31)
+//   pass1   (pass1.inc, pass1_blend.inc)               : Zero-neighbor-fetch output rasterization (45-deg, 2:1, 3:1, 4:1, small/thin, anisotropic C1 arcs incl. r=1.0 double-line & R=sqrt(5) join21, unified quadratic C1 curves, exact SDF union keepE)
 //
 // Decision-Word Bit Layout (0..255 per corner channel: x=TL, y=TR, z=BR, w=BL):
 //   bits 0..1 (BLEND)  : 0 none (or resolve->match tombstone when >= 128) | 1 normal | 2 thin sliver R14 (resolve+) or KNEE21 (match->pass1) | 3 weak (pass0), small tip R23/R40 (plain), or BIT_ARC31 (match->pass1)
 //   bit  2 (BIT_LINE)  :   4 = line blend (45-deg unless BIT_SHALLOW or BIT_STEEP is set)
 //   bit  3 (BIT_SEC)   :   8 = blend with second candidate neighbor (B, F, H, D instead of D, B, F, H)
 //   bit  4 (BIT_SHALLOW): 16 = shallow 2:1 (or 3:1 / 4:1 with BIT_LONG3 / BIT_LONG4)
-//   bit  5 (BIT_TONE)  :  32 = pass0: hue-weighted-only line (R9) | resolve+: BIT_LONG3 (3:1 slope) | match->pass1 on 45-deg: BIT_ARC45 (32) or BIT_ARC45_V with bit 7 (160)
+//   bit  5 (BIT_TONE)  :  32 = pass0: hue-weighted-only line (R9) | resolve+: BIT_LONG3 (3:1 slope) | match->pass1: BIT_ARC45 on 45-deg (32), join21 C1 R=sqrt(5) arc on plain BLEND=1 (33/41), or BIT_ARC45_V with bit 7 (160)
 //   bit  6 (BIT_STEEP) :  64 = steep 2:1 (or 3:1 / 4:1 with BIT_LONG3 / BIT_LONG4)
 //   bit  7 (BIT_BLOCKED):128 = pass0: diagonal-limit blocked (R2) | resolve+: BIT_LONG4 (4:1 slope) | match->pass1 on 45-deg: BIT_ARC45_H (128) / V (160) | on 2:1/3:1 with bit 5: BIT_ARC21 (160) / KNEE21 (161) / ARC31 (BLEND=3, 160)
 //
@@ -398,11 +398,14 @@ precision highp int;
 //     a 2x6 axial checker strip bounded laterally by axis-aligned walls (including where one wall transitions
 //     to a foreign third color, or >= 4px wide along a full 6-pixel pure mesh axis), is not cut—except where a
 //     distinct 1-pixel 45-degree diagonal stroke crosses through the 50% mesh, so diagonal dividers stay smooth.
-//     Likewise a 1x4 solid wall immediately adjacent to a confirmed 2x4 exact/shaded or 3-row 50% mesh strip
-//     (including against a perpendicular corner wall or at a 3-wall inner corner opening into a 3x3 alternating
-//     mesh, with any non-mesh wall distinct from the adjacent non-mesh pixels) keeps its squares, so checker
-//     dithering and 50% HUD mesh overlays stay square right up to their borders and corners without affecting
-//     1-pixel dotted lines, compact glyphs, sawtooth edges, or diagonal strokes.
+//     Likewise a 1x4 solid wall immediately adjacent to a confirmed 2x4 exact/shaded, 3-row 50% mesh, or
+//     1D shaded periodic anti-phase checker strip (period-2 within each row/column and anti-phase between
+//     adjacent rows/columns across 6 columns, or 5/4 wall-capped columns, rejecting in-phase text stems and
+//     3-color zig-zag waves), including against a perpendicular corner wall or at a 3-wall inner corner opening
+//     into a 3x3 alternating mesh (with any non-mesh wall distinct from the adjacent non-mesh pixels), keeps its
+//     squares, so checker dithering, gradient-shaded checker strips, and 50% HUD mesh overlays stay square right
+//     up to their borders and corners without affecting 1-pixel dotted lines, compact glyphs, sawtooth edges, or
+//     diagonal strokes.
 // 47. (Removed in v4.0 — pruned low-impact micro-rule.)
 // 48. One slope beside a lone shade: where E's corner is cut by a shallow or steep line whose long side runs
 //     along the edge E shares with the neighbor A whose color it takes, and A's corner at the other end of

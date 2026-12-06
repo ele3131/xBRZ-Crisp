@@ -256,8 +256,9 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
       else
       {
         float dFG = distSqY(kf, kg), dFJ = distSqY(kf, kj);
-        if (min(dFkSq, dJgSq) < 0.18 * min(dFG, dFJ)
-            && checkerShaded46(coord, kf, kg, kj, kk, dFkSq, dJgSq, dFG, dFJ, kb, kc, ke, kh, ki, kl, kn, ko))
+        if ((min(dFkSq, dJgSq) < 0.18 * min(dFG, dFJ)
+             && checkerShaded46(coord, kf, kg, kj, kk, dFkSq, dJgSq, dFG, dFJ, kb, kc, ke, kh, ki, kl, kn, ko))
+            || chkStrip1D46(coord, kb, kc, ke, kf, kg, kh, ki, kj, kk, kl, kn, ko, dFG, dFJ))
           r = ivec4(BLEND_NONE);
       }
     }
