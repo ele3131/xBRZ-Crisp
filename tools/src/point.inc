@@ -195,6 +195,7 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
       vec3 m2s1 = bgFK ? kl : ki, m2s2 = bgFK ? ko : kn, m2a1 = bgFK ? kh : ke, m2a2 = bgFK ? kn : ko;
       vec2 m1d = bgFK ? vec2(-1.0, -1.0) : vec2(2.0, -1.0);
       vec2 m2d = bgFK ? vec2( 2.0,  2.0) : vec2(-1.0, 2.0);
+      bool hasMass = false;
       if (winT == BLEND_NORMAL && bg.x < XBRZ_X36_DARK && dStSq >= SQ255(50.0))
       {
         float farSq = min(distSqY(bg, st1), distSqY(bg, st2));
@@ -205,6 +206,7 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
             && massOuter(coord, m1s1, m1s2, m1a1, m1a2, m1d, bg)
             && massOuter(coord, m2s1, m2s2, m2a1, m2a2, m2d, bg))
         {
+          hasMass = true;
           vec3 c1 = PY(bgFK ? 2.0 : -1.0, -1.0);
           vec3 c2 = PY(bgFK ? -1.0 : 2.0,  2.0);
           if ((distSqY(c1, bg) < SQ255(30.0) || distSqY(c2, bg) < SQ255(30.0))
@@ -221,7 +223,8 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
         float limSq = max(SQ255(30.0), 0.64 * dStSq);
         if (thinOuter(coord, bgFK ? kc : kb, bgFK ? kh : ke, bgFK ? kb : kc, bgFK ? kl : ki, bgFK ? vec2(2.0, -1.0) : vec2(-1.0, -1.0), st1, st2, limSq)
             && thinOuter(coord, bgFK ? ki : kl, bgFK ? kn : ko, bgFK ? ke : kh, bgFK ? ko : kn, bgFK ? vec2(-1.0, 2.0) : vec2(2.0, 2.0), st1, st2, limSq)
-            && (massOuter(coord, m1s1, m1s2, m1a1, m1a2, m1d, bg)
+            && (hasMass
+                || massOuter(coord, m1s1, m1s2, m1a1, m1a2, m1d, bg)
                 || massOuter(coord, m2s1, m2s2, m2a1, m2a2, m2d, bg)))
           r = bgFK ? ivec4(BLEND_NORMAL, BLEND_NONE, BLEND_NONE, BLEND_NORMAL) : ivec4(BLEND_NONE, BLEND_NORMAL, BLEND_NORMAL, BLEND_NONE);
       }

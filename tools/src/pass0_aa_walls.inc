@@ -2,7 +2,7 @@
 // 8. Line through an antialiasing pixel
 // ============================================================================================
 vec4 lineThroughAA(vec4 res, vec4 xbrz, vec4 contrast, vec3 B, vec3 D, vec3 F, vec3 H,
-                   vec4 pairDist, float dEB, float dED, float dEF, float dEH)
+                   vec4 pairSq, float dEB, float dED, float dEF, float dEH)
 {
   if (XBRZ_MINC <= 0.0)
     return res;
@@ -13,6 +13,7 @@ vec4 lineThroughAA(vec4 res, vec4 xbrz, vec4 contrast, vec3 B, vec3 D, vec3 F, v
   vec4 pair = sq * cut.zwxy;
   if (dot(pair, vec4(1.0)) <= 0.0)
     return res;
+  vec4 pairDist = sqrt(pairSq);
   vec4 sc = FLAG(xbrz, BIT_SEC);
   // Reuse precomputed cardinal distances (dEB..dEH) and diagonal pair distances (pairDist):
   // when st8 checks the first neighbor against C (or sh8 checks the second against C), it is non-trivial only when
@@ -79,20 +80,11 @@ float onTone(vec3 X, vec3 a, vec3 b)
   float daSq = distSqY(X, a);
   return float(daSq < distSqY(X, b) && daSq <= SQ255(XBRZ_ALIKE));
 }
-#define RP(o) at5x5(coord, rot * (o))
-
-// the pixel at offset o (components -1, 0 or 1) of the 3x3
-vec3 at3x3(vec2 o, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I)
-{
-  if (o.y < -0.5)
-    return o.x < -0.5 ? A : (o.x > 0.5 ? C : B);
-  if (o.y > 0.5)
-    return o.x < -0.5 ? G : (o.x > 0.5 ? I : H);
-  return o.x < -0.5 ? D : (o.x > 0.5 ? F : E);
-}
+#define RP(o) atRing(coord, rot * (o), A, B, C, D, E, F, G, H, I)
 
 // one corner, in its own frame: Fa, Fb, O1, eStrong and pStrong are already evaluated from 3x3 registers
-float stripeLine(vec2 coord, mat2 rot, vec3 E, vec3 Pc, float shape, vec3 Fa, vec3 Fb, vec3 O1, float eStrong, float pStrong)
+float stripeLine(vec2 coord, mat2 rot, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I,
+                 vec3 Pc, float shape, vec3 Fa, vec3 Fb, vec3 O1, float eStrong, float pStrong)
 {
   vec2 e3, e4, p1, p2, p3, p4, p5, o2, o3;
   if (shape < 0.5)
@@ -154,7 +146,7 @@ vec4 diagonalStripes(vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F,
     vec2 e2 = sh < 0.5 ? vec2(-1., 1.) : (sh < 1.5 ? vec2(1., -1.) : vec2(-1., 1.));
     if (onTone(at3x3(rot * e1, A, B, C, D, E, F, G, H, I), E, Pc) * onTone(at3x3(rot * e2, A, B, C, D, E, F, G, H, I), E, Pc) <= 0.0)
       continue;
-    r += m * stripeLine(coord, rot, E, Pc, sh, Fa, Fb, O1, eStrong, pStrong);
+    r += m * stripeLine(coord, rot, A, B, C, D, E, F, G, H, I, Pc, sh, Fa, Fb, O1, eStrong, pStrong);
   }
   return r;
 }
@@ -194,7 +186,7 @@ vec4 tilesBetweenWalls(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec
   vec4 blk = vec4(greaterThanEqual(res, vec4(128.0))) * vec4(greaterThan(BLEND(res), vec4(0.0)));
   if (dot(blk, vec4(1.0)) <= 0.0)
     return res;
-  vec4 sc = FLAG(mod(res, BIT_BLOCKED), BIT_SEC);
+  vec4 sc = FLAG(res, BIT_SEC);
   vec4 needDir = vec4(
     blk.x * (1.0 - sc.x) + blk.w * sc.w,
     blk.x * sc.x + blk.y * (1.0 - sc.y),
@@ -213,23 +205,22 @@ vec4 tilesBetweenWalls(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec
 // 16 and 18. Line in another color
 // ============================================================================================
 vec4 lineInOtherColor(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, vec3 G, vec3 H, vec3 I,
-                      vec4 pair, float dEB, float dED, float dEF, float dEH)
+                      vec4 pairSq, vec4 dE4Sq, float dEB, float dED, float dEF, float dEH)
 {
   if (XBRZ_MINC <= 0.0)
     return res;
   vec4 r = res;
   vec4 sh = FLAG(r, BIT_SHALLOW), st = FLAG(r, BIT_STEEP), sec = FLAG(r, BIT_SEC);
   vec4 tint = vec4(greaterThan(BLEND(r), vec4(0.0))) * FLAG(r, BIT_LINE) *
-              abs(sh - st) * (sh * sec + st * (1.0 - sec)) * vec4(greaterThan(pair * 255.0, vec4(XBRZ_TINT)));
+              abs(sh - st) * (sh * sec + st * (1.0 - sec)) * vec4(greaterThan(pairSq, vec4(SQ255(XBRZ_TINT))));
   if (dot(tint, vec4(1.0)) <= 0.0)
     return res;
   vec4 pShSq = vec4(distSqY(C, D), distSqY(B, I), distSqY(F, G), distSqY(A, H));
   vec4 pStSq = vec4(distSqY(B, G), distSqY(A, F), distSqY(C, H), distSqY(D, I));
   tint *= vec4(lessThan(sh * pShSq + st * pStSq, vec4(tolSq)));
-  vec4 dE1 = vec4(dED, dEB, dEF, dEH);
-  vec4 dE2 = vec4(dEB, dEF, dEH, dED);
-  vec4 dP = mix(dE1, dE2, sec), dL = mix(dE2, dE1, sec);
-  tint *= (1.0 - geomRamp4(dP * dP, pair * pair, dL * dL, 0.24, 24.0));
+  vec4 dE1Sq = dE4Sq.yxzw, dE2Sq = dE4Sq.xzwy;
+  vec4 dPSq = mix(dE1Sq, dE2Sq, sec), dLSq = mix(dE2Sq, dE1Sq, sec);
+  tint *= (1.0 - geomRamp4(dPSq, pairSq, dLSq, 0.24, 24.0));
   if (dot(tint, vec4(1.0)) <= 0.0)
     return res;
   bool lone = !(IsPixEqual(A, E) || IsPixEqual(B, E) || IsPixEqual(C, E) || IsPixEqual(D, E) ||
@@ -267,6 +258,8 @@ vec4 lineInOtherColor(vec4 res, vec2 coord, vec3 A, vec3 B, vec3 C, vec3 D, vec3
   dark = max(dark, stripes);
   tint = max(tint, tint0 * stripes);
   vec4 flip = st - sec;
+  vec4 dE1 = vec4(dED, dEB, dEF, dEH);
+  vec4 dE2 = vec4(dEB, dEF, dEH, dED);
   vec4 minOpp18 = vec4(min(dEF, dEH), min(dED, dEH), min(dEB, dED), min(dEB, dEF));
   vec4 keepShape18 = vec4(lessThan(minOpp18, 0.6 * min(dE1, dE2)));
   vec4 shape = lone ? (16.0 * sh + 64.0 * st + 32.0 * FLAG(r, BIT_TONE)) * (1.0 - max(stripes, keepShape18)) : vec4(0.0);
