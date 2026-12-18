@@ -523,8 +523,12 @@ void main()
         if (dot(orphP, vec4(1.0)) > 0.5)
         {
           vec4 wDo = diagOpp(gIA, gIC, gIG, gII);
-          vec4 hasSh21 = max(isShLine(wCO1), max(isShLine(wDo), isShLine(cardSameV(gIB, gID, gIF, gIH))));
-          vec4 hasSt21 = max(isStLine(wCO2), max(isStLine(wDo), isStLine(cardSameH(gIB, gID, gIF, gIH))));
+          vec4 dirSh21 = max(isShLine(wCO1), isShLine(wDo));
+          vec4 dirSt21 = max(isStLine(wCO2), isStLine(wDo));
+          vec4 csSh21  = isShLine(cardSameV(gIB, gID, gIF, gIH));
+          vec4 csSt21  = isStLine(cardSameH(gIB, gID, gIF, gIH));
+          vec4 hasSh21 = max(dirSh21, csSh21);
+          vec4 hasSt21 = max(dirSt21, csSt21);
           vec4 orph21 = orphP * max(hasSh21, hasSt21);
           if (dot(orph21, vec4(1.0)) > 0.5)
           {
@@ -533,6 +537,21 @@ void main()
             if (orph21.y + orph21.w > 0.5) { cA = diagColor(vec2(-1.0, -1.0)); cI = diagColor(vec2( 1.0,  1.0)); }
             vec4 dShSq = vec4(distSqY(nD, cC), distSqY(nB, cI), distSqY(nF, cG), distSqY(nH, cA));
             vec4 dStSq = vec4(distSqY(nB, cG), distSqY(nF, cA), distSqY(nH, cC), distSqY(nD, cI));
+            // Do not let a parallel neighbor (cardSameH/V) promote an orphan bevel into a 2:1 cut when
+            // the short-edge side forms a 4-color junction (E != -L and short-side diagonal G matches
+            // none of E, -L, S), e.g. Link's blue eye next to his chin outline (docs_mc_eu (123,70)).
+            if (dot(orphP * max(csSh21 * (1.0 - dirSh21), csSt21 * (1.0 - dirSt21)), vec4(1.0)) > 0.5)
+            {
+              vec4 gMinSq = min(min(vec4(distSqY(nF, cC), distSqY(nH, cI), distSqY(nD, cG), distSqY(nB, cA)),
+                                    vec4(distSqY(nB, cC), distSqY(nF, cI), distSqY(nH, cG), distSqY(nD, cA))),
+                                vec4(distSqY(nE, cC), distSqY(nE, cI), distSqY(nE, cG), distSqY(nE, cA)));
+              vec4 sOppSt = vec4(sFSq, sHSq, sDSq, sBSq);
+              vec4 csThr = vec4(SQ255(20.0));
+              hasSh21 = max(dirSh21, csSh21 * (1.0 - vec4(greaterThanEqual(sOppSt.yzwx, csThr))
+                                                   * vec4(greaterThanEqual(gMinSq.zwxy, csThr))));
+              hasSt21 = max(dirSt21, csSt21 * (1.0 - vec4(greaterThanEqual(sOppSt,      csThr))
+                                                   * vec4(greaterThanEqual(gMinSq,      csThr))));
+            }
             vec4 okSh = orphP * hasSh21 * vec4(float(nE != cC && nF != cC), float(nE != cI && nH != cI),
                                                float(nE != cG && nD != cG), float(nE != cA && nB != cA))
                       * vec4(lessThanEqual(10.24 * dShSq, dStSq));

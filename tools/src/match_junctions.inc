@@ -144,7 +144,11 @@ vec4 junc4(vec4 res, vec4 resRaw, vec4 pairSq, vec4 minCornerSq)
       paintPairOffsets(i, c, FLAG(wc, BIT_SEC) > 0.5, pOff, qOff);
       float nw = dot(cardInfo(nbrOff), vtxCorner(-c));
       bool ePaintsNbr = dot(pOff, nbrOff) > 0.5;
-      bool drop21 = ePaintsNbr && BLEND(nw) < 0.5 && rawBlocked21(dot(resRaw, m));
+      bool drop21 = ePaintsNbr && BLEND(nw) < 0.5
+                 && (rawBlocked21(dot(resRaw, m))
+                  || (noDiagLine && dot(pairSq, m) > max(sideSq(nbrOff), sideSq(othOff))
+                   && withinY255(cardColor(othOff), diagColor(nbrOff - othOff), XBRZ_SAME_M)
+                   && !withinY255(cardColor(nbrOff), diagColor(nbrOff - othOff), XBRZ_SAME_M)));
       if (!drop21 && !ePaintsNbr && noDiagLine && sideSq(-othOff) >= SQ255(60.0)
           && !withinY255(cardColor(othOff), diagColor(nbrOff - othOff), XBRZ_SAME_M))
       {

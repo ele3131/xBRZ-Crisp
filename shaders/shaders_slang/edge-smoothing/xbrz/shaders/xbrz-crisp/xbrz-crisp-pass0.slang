@@ -420,7 +420,12 @@ precision highp int;
 //     cuts meeting an uncut corner (STEEP at k+1 & SHALLOW at k-1 with no cardinal-edge line partners) falls back
 //     to straight 45 degrees so it does not collapse into a sharp 37-degree needle (Goku's shoulder); a mutual
 //     1<->1 two-color diagonal bridge (Ch~Cv, E~X, wx==NORM) backed by active collinear lines on both sides of the
-//     2x2 promotes to a 45-degree line instead of being dropped by solitary-NORM pruning; and a non-2:1 cut
+//     2x2 promotes to a 45-degree line instead of being dropped by solitary-NORM pruning; parallel-neighbor
+//     (cardSameH/V) orphan-2:1 promotion is inhibited when the short-edge side forms a 4-color junction (E != -L
+//     and short-side diagonal G >= 20 from E, -L, and S, protecting eyes such as Link in Minish Cap and Axel in
+//     Streets of Rage 2); an isolated obtuse 4-color 2:1 ramp painting its uncut long-edge neighbor (pair > maxSide,
+//     oth ~ ext, nbr != ext, noDiagLine) is dropped so a knight's-move match in another color cannot pull a dark
+//     eye upward into hair (Phantasy Star IV, FFTA); and a non-2:1 cut
 //     painting a lighter non-stripe neighbor Pc (Pc.opp uncut) whose touching corner is already cut along its long
 //     edge by a turning dark 2:1 outline Qc (Qc.opp cut) stays square so the bright phantom wedge does not
 //     interrupt the dark outline.
