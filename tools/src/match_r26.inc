@@ -37,7 +37,7 @@ vec4 applyRule26Lost(vec4 res, vec4 tomb, vec4 aW0, vec4 pairSq, vec4 minCornerS
   }
   vec4 far43 = vec4(greaterThanEqual(minCornerSq, vec4(mincSq)))
              * vec4(lessThan(minCornerSq.zwxy, vec4(SQ255(XBRZ_SAME_M))))
-             * vec4(greaterThanEqual(pairSq, vec4(mincSq)));
+             * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_TIER_TONE))));
   if (dot(lost, far43) > 0.0) fix = max(fix, domes43(lost * far43));
   if (dot(fix, vec4(1.0)) > 0.0)
   {
@@ -95,16 +95,16 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
     vec4 diffSec = nb1 * oR * (1.0 - abs(FLAG(res, BIT_SEC) - FLAG(oInfo, BIT_SEC)));
     vec4 candB = diffSec * FLAG(oInfo, BIT_LINE);
     vec4 candB2 = diffSec * vec4(equal(BLEND(oInfo), vec4(1.0))) * (1.0 - FLAG(oInfo, BIT_LINE))
-                * vec4(greaterThanEqual(minCornerSq, vec4(mincSq)));
+                * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(XBRZ_TIER_TONE))));
     vec4 candB2ok = vec4(0.0);
     if (dot(candB2, vec4(1.0)) > 0.5)
     {
       ensureDiagColor();
       vec4 oEdgeOk = vec4(0.0);
-      if (candB2.x > 0.5) { vec3 Oc = gCA; oEdgeOk.x = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nD)) >= mincSq); }
-      if (candB2.y > 0.5) { vec3 Oc = gCC; oEdgeOk.y = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nF)) >= mincSq); }
-      if (candB2.z > 0.5) { vec3 Oc = gCI; oEdgeOk.z = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nF), distSqY(Oc, nH)) >= mincSq); }
-      if (candB2.w > 0.5) { vec3 Oc = gCG; oEdgeOk.w = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nH), distSqY(Oc, nD)) >= mincSq); }
+      if (candB2.x > 0.5) { vec3 Oc = gCA; oEdgeOk.x = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nD)) >= SQ255(XBRZ_TIER_TONE)); }
+      if (candB2.y > 0.5) { vec3 Oc = gCC; oEdgeOk.y = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nF)) >= SQ255(XBRZ_TIER_TONE)); }
+      if (candB2.z > 0.5) { vec3 Oc = gCI; oEdgeOk.z = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nF), distSqY(Oc, nH)) >= SQ255(XBRZ_TIER_TONE)); }
+      if (candB2.w > 0.5) { vec3 Oc = gCG; oEdgeOk.w = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nH), distSqY(Oc, nD)) >= SQ255(XBRZ_TIER_TONE)); }
       candB2ok = candB2 * oEdgeOk;
     }
     if (dot(candB + candB2ok, vec4(1.0)) > 0.5)

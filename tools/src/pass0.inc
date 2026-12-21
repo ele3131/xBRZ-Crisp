@@ -25,7 +25,7 @@
 
 // ---- rule tunables (XBRZ_MINC and XBRZ_DIAG are in the menu) ----
 // rules 3, 9 and 13 belong to the crisp look rather than fixing clear xBRZ errors, so they
-// run only when XBRZ_MINC is on too (plain xBRZ, with XBRZ_MINC 0, keeps rules 2, 4 to 7 and 10)
+// run only when XBRZ_MINC is on too (with XBRZ_MINC 0 and XBRZ_DIAG > 0, pass0 keeps rules 2, 4 to 7, 10 and 15)
 #define CRISP_RULES (XBRZ_MINC > 0.0 && XBRZ_DIAG > 0.0)
 #define XBRZ_ALIKE 20.0        // colors this close (x/255) count as alike
 #define XBRZ_HYST 4.0          // 1. a corner this close below XBRZ_MINC is weak
@@ -333,7 +333,7 @@ void main()
   res = closedPixel(res, A, B, C, D, E, F, G, H, I);                            // 10
   res = tilesBetweenWalls(res, A, B, C, D, E, F, G, H, I);                      // 13
   res = lineInOtherColor(res, A, B, C, D, E, F, G, H, I, pairSq, dE4Sq, dEB, dED, dEF, dEH);  // 16, 18
-  if (CRISP_RULES)                                                              // 32 & 33
+  if (XBRZ_MINC > 0.0)                                                          // 32 & 33
   {
     vec4 eqPair = vec4(float(eq(B, D)), float(eq(B, F)), float(eq(F, H)), float(eq(H, D)));
     vec4 flankAny = vec4(float(eq(D, G) && eq(B, C)), float(eq(B, A) && eq(F, I)),
@@ -365,6 +365,5 @@ void main()
       }
     }
   }
-  res = mix(res, xbrz, band30Lo);                                               // 30, the band wins over the rules above
   FRAG_OUT = res / 255.0;
 }

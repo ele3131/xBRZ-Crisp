@@ -166,7 +166,6 @@ vec4 geomRamp4(vec4 a2, vec4 b2, vec4 c2, float relLim, float absLim255)
 }
 #define PY(x,y) toYCbCr(P(x, y))
 
-#define CRISP_RULES (XBRZ_MINC > 0.0 && XBRZ_DIAG > 0.0)
 
 // ============================================================================================
 // 31. Exact ties
@@ -1161,32 +1160,35 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
     if (!eqFG && !eqGK) r.y = t;
     if (!eqFJ && !eqJK) r.z = t;
   }
-  if (CRISP_RULES)
+  if (XBRZ_MINC > 0.0)
   {
-    // On a 3-color T-junction (one straight 2-pixel wall, so only one corner of the 2x2 is cut),
-    // reject an upside-down vote where outer 4x4 weights let a worse diagonal (> XBRZ_DIAG and farther
-    // than the rejected diagonal) win across a distinct off-ramp third color (all 3 pairs >= 64 apart).
-    // Two-tone shaded slopes (e.g. light/dark green on a hill) and soft shadows stay untouched.
-    bool oneJG = (r.x > 0) != (r.w > 0);
-    bool oneFK = (r.y > 0) != (r.z > 0);
-    if (oneJG && dJgSq > dFkSq && dFkSq >= SQ255(48.0))
+    if (XBRZ_DIAG > 0.0)
     {
-      vec3 oA = r.x > 0 ? kf : kk, oB = (r.x > 0 ? eqGK : eqFG) ? kj : kg;
-      float dOSq = distSqY(oA, oB);
-      bool big3 = (dJgSq > SQ255(XBRZ_DIAG) && dFkSq >= SQ255(64.0) && dOSq >= max(SQ255(64.0), 0.25 * dFkSq))
-               || ((r.x + r.w) == BLEND_NORMAL && min(oA.x, oB.x) < 0.20 && dOSq >= SQ255(XBRZ_DIAG) && dJgSq >= SQ255(64.0) && dJgSq <= SQ255(XBRZ_DIAG));
-      if (big3 && sDiag.y + sqrt(dOSq) > 1.15 * sDiag.x) r = ivec4(BLEND_NONE);
+      // On a 3-color T-junction (one straight 2-pixel wall, so only one corner of the 2x2 is cut),
+      // reject an upside-down vote where outer 4x4 weights let a worse diagonal (> XBRZ_DIAG and farther
+      // than the rejected diagonal) win across a distinct off-ramp third color (all 3 pairs >= 64 apart).
+      // Two-tone shaded slopes (e.g. light/dark green on a hill) and soft shadows stay untouched.
+      bool oneJG = (r.x > 0) != (r.w > 0);
+      bool oneFK = (r.y > 0) != (r.z > 0);
+      if (oneJG && dJgSq > dFkSq && dFkSq >= SQ255(48.0))
+      {
+        vec3 oA = r.x > 0 ? kf : kk, oB = (r.x > 0 ? eqGK : eqFG) ? kj : kg;
+        float dOSq = distSqY(oA, oB);
+        bool big3 = (dJgSq > SQ255(XBRZ_DIAG) && dFkSq >= SQ255(64.0) && dOSq >= max(SQ255(64.0), 0.25 * dFkSq))
+                 || ((r.x + r.w) == BLEND_NORMAL && min(oA.x, oB.x) < 0.20 && dOSq >= SQ255(XBRZ_DIAG) && dJgSq >= SQ255(64.0));
+        if (big3 && sDiag.y + sqrt(dOSq) > 1.15 * sDiag.x) r = ivec4(BLEND_NONE);
+      }
+      else if (oneFK && dFkSq > dJgSq && dJgSq >= SQ255(48.0))
+      {
+        vec3 oA = r.y > 0 ? kg : kj, oB = (r.y > 0 ? eqFJ : eqFG) ? kk : kf;
+        float dOSq = distSqY(oA, oB);
+        bool big3 = (dFkSq > SQ255(XBRZ_DIAG) && dJgSq >= SQ255(64.0) && dOSq >= max(SQ255(64.0), 0.25 * dJgSq))
+                 || ((r.y + r.z) == BLEND_NORMAL && min(oA.x, oB.x) < 0.20 && dOSq >= SQ255(XBRZ_DIAG) && dFkSq >= SQ255(64.0));
+        if (big3 && sDiag.x + sqrt(dOSq) > 1.15 * sDiag.y) r = ivec4(BLEND_NONE);
+      }
     }
-    else if (oneFK && dFkSq > dJgSq && dJgSq >= SQ255(48.0))
-    {
-      vec3 oA = r.y > 0 ? kg : kj, oB = (r.y > 0 ? eqFJ : eqFG) ? kk : kf;
-      float dOSq = distSqY(oA, oB);
-      bool big3 = (dFkSq > SQ255(XBRZ_DIAG) && dJgSq >= SQ255(64.0) && dOSq >= max(SQ255(64.0), 0.25 * dJgSq))
-               || ((r.y + r.z) == BLEND_NORMAL && min(oA.x, oB.x) < 0.20 && dOSq >= SQ255(XBRZ_DIAG) && dFkSq >= SQ255(64.0) && dFkSq <= SQ255(XBRZ_DIAG));
-      if (big3 && sDiag.x + sqrt(dOSq) > 1.15 * sDiag.y) r = ivec4(BLEND_NONE);
-    }
-    else if ((r.x == BLEND_NORMAL && r.w == BLEND_NORMAL && dJgSq > dFkSq && dFkSq >= SQ255(44.0))
-          || (r.y == BLEND_NORMAL && r.z == BLEND_NORMAL && dFkSq > dJgSq && dJgSq >= SQ255(44.0)))
+    if ((r.x == BLEND_NORMAL && r.w == BLEND_NORMAL && dJgSq > dFkSq && dFkSq >= SQ255(44.0))
+     || (r.y == BLEND_NORMAL && r.z == BLEND_NORMAL && dFkSq > dJgSq && dJgSq >= SQ255(44.0)))
     {
       // Shaded 2-pixel wall T-junction: one side of the 2x2 is a shaded wall (< 30) while all three
       // other sides are strong edges (>= 60) wider than the winning diagonal (true off-ramp 3-region
@@ -1270,7 +1272,7 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
       }
     }
   }
-  if (XBRZ_DIAG > 0.0 && r.x + r.y + r.z + r.w > 0)
+  if ((XBRZ_MINC > 0.0 || XBRZ_DIAG > 0.0) && r.x + r.y + r.z + r.w > 0)
   {
     // 46. a 2x2 checker (exact, shaded, or 50% mesh) inside a checker texture (or its edge against a solid wall) keeps its corners square
     if (eqFG || eqJK || eqFJ || eqGK)

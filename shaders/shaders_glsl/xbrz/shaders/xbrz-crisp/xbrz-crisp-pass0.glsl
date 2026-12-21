@@ -119,10 +119,10 @@
 // 15. Lone pixel and L-shape tests on strong edges: xBRZ draws no line through a pixel that already
 //     has another corner cut and differs from the pixel across it, so a lone pixel keeps its shape, and
 //     only rounds a corner, without a line, where one color wraps around it in an L. Where the pixel
-//     differs from both colors of the corner by 64 or more (54 for the L), these tests use the reference
-//     xBRZ tolerance (30) instead of XBRZ_TOL, so a light pixel close to its background is cut, and a
-//     light tip is rounded, as in the reference xBRZ, like Isaac's leg in Golden Sun; textures and
-//     shading keep XBRZ_TOL. A strong exact-color 45-degree corner (dMinC >= XBRZ_STRAIGHT, cand20 < XBRZ_SAME)
+//     differs from both colors of the corner by 64 or more (54 for the L), these tests use max(XBRZ_TOL, 30)
+//     (at least the reference xBRZ tolerance of 30, even when XBRZ_MINC = 0), so a light pixel close to its
+//     background is cut, and a light tip is rounded, as in the reference xBRZ, like Isaac's leg in Golden Sun;
+//     textures and shading keep XBRZ_TOL. A strong exact-color 45-degree corner (dMinC >= XBRZ_STRAIGHT, cand20 < XBRZ_SAME)
 //     whose line was suppressed by the lone-pixel test gets its 45-degree line back when the opposite cut
 //     is non-line or much weaker, or on a 2-cut pixel where an adjacent corner draws an exact-color line
 //     and E's color continues diagonally across both corners, or on a non-isolated pixel where a dark
@@ -203,7 +203,7 @@
 //     rescue the corner.
 // 21. A straight line does not bend: a corner is not painted with the color of a pixel that lies in a
 //     straight line of three of its color along the pixel's side (including when the two flanking pixels
-//     match within XBRZ_SAME and the middle pixel sits within XBRZ_MINC of both), where the corner's other
+//     match within XBRZ_SAME and the middle pixel sits within XBRZ_TONE of both), where the corner's other
 //     neighbor differs from that line by more than XBRZ_LINE_SIDE, so the line goes on straight instead of
 //     bending into the pixel, and checkered patterns keep their squares. A strong thin line of four that
 //     starts beside the pixel and runs toward the corner counts too, and where the other neighbor is darker
@@ -267,9 +267,9 @@
 //     off-ramp color (>= 24 YCbCr off segment) across a > 100 YCbCr flat wall whose neighbor already draws the
 //     outline's line. Finally, a 2:1 shallow/steep line downgrades to 45 degrees when the extended neighbor N has
 //     its adjacent corner cut away at 45 degrees, either on a same-color diagonal (< XBRZ_SAME_M) where diagonal X
-//     is closer to E than to N, on a 3-color edge (>= XBRZ_JUNC4, d(N,X) >= XBRZ_JUNC4, d(O,X) >= XBRZ_MINC)
+//     is closer to E than to N, on a 3-color edge (>= XBRZ_JUNC4, d(N,X) >= XBRZ_JUNC4, d(O,X) >= XBRZ_TIER_TONE)
 //     painting O while the neighbor -O behind the 2:1 extension shares E's color and is uncut and N's line paints X,
-//     on any distinct-color corner (pair >= XBRZ_MINC, minSide >= XBRZ_JUNC4) painting O while N's 45-degree
+//     on any distinct-color corner (pair >= XBRZ_TIER_TONE, minSide >= XBRZ_JUNC4) painting O while N's 45-degree
 //     line paints E back across the edge (with E != X), or on a 45-degree-sandwiched fake 2:1 (O != X, E != X,
 //     E's opposite corner is 45 degrees, N's 45-degree line paints X, O or diag(c) draws a 45-degree line at -c,
 //     and X is not 2:1 at -c). Conversely, a 45-degree line on a high-contrast (>= 100)
@@ -299,8 +299,9 @@
 // 30. Diagonal bands: where a diagonal band 1 pixel wide passes through a corner (two of the four pixels
 //     that meet there share a color on one diagonal, the colors on its two sides go on along it, and the
 //     far side differs from the pixel by XBRZ_BAND_FAR or more for a band of three pixels, XBRZ_BAND_FAR2
-//     for a band of two), all four pixels keep xBRZ's cut at that corner, even below the minimum contrast
-//     and whatever the rules above decide, so a shadow under a line or the steps of an antialiasing ramp
+//     for a band of two), all four pixels keep xBRZ's cut at that corner even below the minimum contrast
+//     (rescuing it from rule 1 while letting the downstream diagonal/junction rules below apply consistently),
+//     so a shadow under a line or the steps of an antialiasing ramp
 //     are drawn as straight bands instead of squares, like the shadow under a sword in Golden Sun.
 //     A corner that rule 1 left square also keeps xBRZ's cut where a dark outline 1 pixel wide runs
 //     diagonally around a pixel XBRZ_RING or more from it, on the background side and at the outline's own
@@ -384,7 +385,7 @@
 //     its tip while all three cardinal neighbors around the end are mutually distinct (>= 60 YCbCr), so a flush
 //     mechanical bar junction does not pick up stray corner specks.
 // 45. The end of a mid-tone stroke: where E ends a stroke 1 pixel wide, only one corner at the end is cut,
-//     with a 2:1 line, the three pixels around that corner are close tones of E (XBRZ_MINC to
+//     with a 2:1 line, the three pixels around that corner are close tones of E (XBRZ_TIER_TONE to
 //     XBRZ_MATCH_EDGE from it, the two side ones two different tones) and the pixel on E's other side is 80
 //     or more away, the corner stays square, so the stroke ends square (a gray seam on Isaac's shoulder).
 // 46. A checkerboard keeps its squares: a 2x2 checker of two colors (or a shaded/gradient checker and a
@@ -439,8 +440,10 @@
 //     corner is cut where a neighbor already draws the stroke's color across it. A neighbor's corner at the point
 //     where a side cut actually paints that neighbor is not cut in the color from the stroke's other side, so
 //     that color does not wrap around the bar's end.
-// XBRZ_DIAG = 0 turns rules 2 to 7, 9, 10 and 13 off, and XBRZ_MINC = 0 turns rules 1, 3, 8, 9, 11 and
-// 13 to 49 off, so with XBRZ_MINC at 0 only rules 2, 4 to 7 and 10 run.
+// XBRZ_DIAG = 0 turns rules 2 to 7, 9, 10, 13 and the point-pass 3-color T-junction guard off.
+// XBRZ_MINC = 0 turns rules 1, 3, 8, 9, 11, 13, 14, 15b, 16 to 45, 48 and 49 off: with XBRZ_MINC at 0 and
+// XBRZ_DIAG > 0, rules 2 (base + resolve chain/meet), 4 to 7, 10, 15 (equalOnEdge), 46 and C1 arc tagging
+// (tagArc45/tagArc21) still run; with both at 0, only rule 15 runs.
 //
 // The point pass decides each point once and keeps the image's color next to that decision, pass 0
 // makes every blend decision once per input pixel (blend type, line type, blend color and the minimum
@@ -598,7 +601,7 @@ vec2 gSrcInv = vec2(0.0), gSrcMax = vec2(0.0);
 // bit layout and BLEND/FLAG macros live in bits.inc. The candidate colors of corners x, y, z, w
 // are D or B, B or F, F or H and H or D. Below, the one a corner blends with is P and the other Q.
 // Decision-word bit layout (0..255 per corner: x = TL, y = TR, z = BR, w = BL):
-//   bits 0..1 (BLEND): 0 = none (or resolve->match tombstone when >= 128), 1 = normal, 2 = dominant (pass0) / thin sliver R14 (resolve+), 3 = weak (pass0) / small tip R23/R40 (resolve+)
+//   bits 0..1 (BLEND): 0 = none (or resolve->match tombstone when >= 128), 1 = normal (all non-weak pass0 cuts), 2 = thin sliver R14 (resolve+), 3 = weak (pass0) / small tip R23/R40 (resolve+)
 //   bit  2 (  4.0): BIT_LINE        - line blend (45-deg unless BIT_SHALLOW or BIT_STEEP is also set); on tombstone: pass0 BIT_LINE (non-weak only)
 //   bit  3 (  8.0): BIT_SEC         - blend with second candidate neighbor (B, F, H, D instead of D, B, F, H)
 //   bit  4 ( 16.0): BIT_SHALLOW     - shallow 2:1 (or 3:1 / 4:1 with BIT_LONG3 / BIT_LONG4)
@@ -693,7 +696,7 @@ bool rawBlocked21(float rw)
 }
 // ---- rule tunables (XBRZ_MINC and XBRZ_DIAG are in the menu) ----
 // rules 3, 9 and 13 belong to the crisp look rather than fixing clear xBRZ errors, so they
-// run only when XBRZ_MINC is on too (plain xBRZ, with XBRZ_MINC 0, keeps rules 2, 4 to 7 and 10)
+// run only when XBRZ_MINC is on too (with XBRZ_MINC 0 and XBRZ_DIAG > 0, pass0 keeps rules 2, 4 to 7, 10 and 15)
 #define CRISP_RULES (XBRZ_MINC > 0.0 && XBRZ_DIAG > 0.0)
 #define XBRZ_ALIKE 20.0        // colors this close (x/255) count as alike
 #define XBRZ_HYST 4.0          // 1. a corner this close below XBRZ_MINC is weak
@@ -1583,7 +1586,7 @@ vec4 lineInOtherColor(vec4 res, vec3 A, vec3 B, vec3 C, vec3 D, vec3 E, vec3 F, 
   vec4 r = res;
   vec4 sh = FLAG(r, BIT_SHALLOW), st = FLAG(r, BIT_STEEP), sec = FLAG(r, BIT_SEC);
   vec4 tint = vec4(greaterThan(BLEND(r), vec4(0.0))) * FLAG(r, BIT_LINE) *
-              abs(sh - st) * (sh * sec + st * (1.0 - sec)) * vec4(greaterThan(pairSq, vec4(SQ255(XBRZ_TINT))));
+              abs(sh - st) * (sh * sec + st * (1.0 - sec)) * vec4(greaterThan(pairSq, vec4(max(tolSq, SQ255(XBRZ_TINT)))));
   if (dot(tint, vec4(1.0)) <= 0.0)
     return res;
   vec4 pShSq = vec4(distSqY(C, D), distSqY(B, I), distSqY(F, G), distSqY(A, H));
@@ -1853,7 +1856,7 @@ void main()
   res = closedPixel(res, A, B, C, D, E, F, G, H, I);                            // 10
   res = tilesBetweenWalls(res, A, B, C, D, E, F, G, H, I);                      // 13
   res = lineInOtherColor(res, A, B, C, D, E, F, G, H, I, pairSq, dE4Sq, dEB, dED, dEF, dEH);  // 16, 18
-  if (CRISP_RULES)                                                              // 32 & 33
+  if (XBRZ_MINC > 0.0)                                                          // 32 & 33
   {
     vec4 eqPair = vec4(float(eq(B, D)), float(eq(B, F)), float(eq(F, H)), float(eq(H, D)));
     vec4 flankAny = vec4(float(eq(D, G) && eq(B, C)), float(eq(B, A) && eq(F, I)),
@@ -1885,7 +1888,6 @@ void main()
       }
     }
   }
-  res = mix(res, xbrz, band30Lo);                                               // 30, the band wins over the rules above
   FRAG_OUT = res / 255.0;
 }
 

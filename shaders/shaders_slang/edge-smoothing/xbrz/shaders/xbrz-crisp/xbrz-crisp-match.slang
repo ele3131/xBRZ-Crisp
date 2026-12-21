@@ -87,7 +87,7 @@ ivec2 gIpx = ivec2(0), gMaxI = ivec2(0);
 #define INFO_RAW_AT(x, y) floor(INFO_FETCH(x, y) * 255.0 + 0.5)
 
 // Decision-word bit layout (0..255 per corner: x = TL, y = TR, z = BR, w = BL):
-//   bits 0..1 (BLEND): 0 = none (or resolve->match tombstone when >= 128), 1 = normal, 2 = dominant (pass0) / thin sliver R14 (resolve+), 3 = weak (pass0) / small tip R23/R40 (resolve+)
+//   bits 0..1 (BLEND): 0 = none (or resolve->match tombstone when >= 128), 1 = normal (all non-weak pass0 cuts), 2 = thin sliver R14 (resolve+), 3 = weak (pass0) / small tip R23/R40 (resolve+)
 //   bit  2 (  4.0): BIT_LINE        - line blend (45-deg unless BIT_SHALLOW or BIT_STEEP is also set); on tombstone: pass0 BIT_LINE (non-weak only)
 //   bit  3 (  8.0): BIT_SEC         - blend with second candidate neighbor (B, F, H, D instead of D, B, F, H)
 //   bit  4 ( 16.0): BIT_SHALLOW     - shallow 2:1 (or 3:1 / 4:1 with BIT_LONG3 / BIT_LONG4)
@@ -746,9 +746,9 @@ float adjPairMinSq(vec2 a, vec4 pairSq)
 vec4 applyRule45(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
 {
   vec4 cw45 = rIsPure21(res) * vec4(notEqual(BLEND(res), vec4(2.0)))
-            * vec4(greaterThanEqual(pairSq, vec4(mincSq)))
+            * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_TIER_TONE))))
             * vec4(lessThan(maxCornerSq, vec4(SQ255(XBRZ_MATCH_EDGE))))
-            * vec4(greaterThanEqual(minCornerSq, vec4(mincSq)));
+            * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(XBRZ_TIER_TONE))));
   if (dot(cw45, vec4(1.0)) <= 0.0) return res;
   vec4 cAny = cut4(res);
   vec4 sq = vec4(0.0);
@@ -817,7 +817,7 @@ vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSide
     if (nwPaintsE)
     {
       if (!ePaintsN && (dEXSq >= SQ255(XBRZ_SAME_M) || (nwIs45 && distSqY(cardColor(othOff), Xc) >= SQ255(XBRZ_SAME_M)))
-          && dot(pairSq, m) >= mincSq && dot(minCornerSq, m) >= SQ255(XBRZ_JUNC4))
+          && dot(pairSq, m) >= SQ255(XBRZ_TIER_TONE) && dot(minCornerSq, m) >= SQ255(XBRZ_JUNC4))
         ok = true;
       else if (nwIs45 && dot(pairSq, m) < SQ255(XBRZ_SAME_M) && dNXSq >= SQ255(XBRZ_SAME_M)
                && ((dEXSq < SQ255(XBRZ_SAME_M) && dNXSq > dEXSq)
@@ -839,11 +839,11 @@ vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSide
       else
       {
         float dOXSq = distSqY(cardColor(othOff), Xc);
-        if (!ePaintsN && dot(pairSq, m) >= SQ255(XBRZ_JUNC4) && dNXSq >= SQ255(XBRZ_JUNC4) && dOXSq >= mincSq
+        if (!ePaintsN && dot(pairSq, m) >= SQ255(XBRZ_JUNC4) && dNXSq >= SQ255(XBRZ_JUNC4) && dOXSq >= SQ255(XBRZ_TIER_TONE)
             && withinY255(nE, cardColor(-othOff), XBRZ_SAME_M)
             && dot(cut4(cardInfo(-othOff)), vec4(1.0)) < 0.5)
           ok = true;
-        if (!ok && dot(ln21D, m) > 0.5 && dEXSq >= SQ255(XBRZ_SAME_M) && dOXSq >= mincSq)
+        if (!ok && dot(ln21D, m) > 0.5 && dEXSq >= SQ255(XBRZ_SAME_M) && dOXSq >= SQ255(XBRZ_TIER_TONE))
         {
           float wO = dot(cardInfo(othOff), oppM);
           bool hit45 = BLEND(wO) > 0.5 && FLAG(wO, BIT_LINE) > 0.5 && wO < 15.5;
@@ -1527,7 +1527,7 @@ vec4 applyRule26Lost(vec4 res, vec4 tomb, vec4 aW0, vec4 pairSq, vec4 minCornerS
   }
   vec4 far43 = vec4(greaterThanEqual(minCornerSq, vec4(mincSq)))
              * vec4(lessThan(minCornerSq.zwxy, vec4(SQ255(XBRZ_SAME_M))))
-             * vec4(greaterThanEqual(pairSq, vec4(mincSq)));
+             * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_TIER_TONE))));
   if (dot(lost, far43) > 0.0) fix = max(fix, domes43(lost * far43));
   if (dot(fix, vec4(1.0)) > 0.0)
   {
@@ -1585,16 +1585,16 @@ vec4 applyRule26b(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
     vec4 diffSec = nb1 * oR * (1.0 - abs(FLAG(res, BIT_SEC) - FLAG(oInfo, BIT_SEC)));
     vec4 candB = diffSec * FLAG(oInfo, BIT_LINE);
     vec4 candB2 = diffSec * vec4(equal(BLEND(oInfo), vec4(1.0))) * (1.0 - FLAG(oInfo, BIT_LINE))
-                * vec4(greaterThanEqual(minCornerSq, vec4(mincSq)));
+                * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(XBRZ_TIER_TONE))));
     vec4 candB2ok = vec4(0.0);
     if (dot(candB2, vec4(1.0)) > 0.5)
     {
       ensureDiagColor();
       vec4 oEdgeOk = vec4(0.0);
-      if (candB2.x > 0.5) { vec3 Oc = gCA; oEdgeOk.x = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nD)) >= mincSq); }
-      if (candB2.y > 0.5) { vec3 Oc = gCC; oEdgeOk.y = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nF)) >= mincSq); }
-      if (candB2.z > 0.5) { vec3 Oc = gCI; oEdgeOk.z = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nF), distSqY(Oc, nH)) >= mincSq); }
-      if (candB2.w > 0.5) { vec3 Oc = gCG; oEdgeOk.w = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nH), distSqY(Oc, nD)) >= mincSq); }
+      if (candB2.x > 0.5) { vec3 Oc = gCA; oEdgeOk.x = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nD)) >= SQ255(XBRZ_TIER_TONE)); }
+      if (candB2.y > 0.5) { vec3 Oc = gCC; oEdgeOk.y = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nB), distSqY(Oc, nF)) >= SQ255(XBRZ_TIER_TONE)); }
+      if (candB2.z > 0.5) { vec3 Oc = gCI; oEdgeOk.z = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nF), distSqY(Oc, nH)) >= SQ255(XBRZ_TIER_TONE)); }
+      if (candB2.w > 0.5) { vec3 Oc = gCG; oEdgeOk.w = float(distSqY(nE, Oc) >= SQ255(XBRZ_JUNC4) && min(distSqY(Oc, nH), distSqY(Oc, nD)) >= SQ255(XBRZ_TIER_TONE)); }
       candB2ok = candB2 * oEdgeOk;
     }
     if (dot(candB + candB2ok, vec4(1.0)) > 0.5)
@@ -1983,7 +1983,15 @@ void main()
     gHaveCardI = false; gHaveDiagI = false; gHaveDiagC = false;
     TagXY txy = TagXY(false, vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
     res = tagArc45(res, vec4(0.0), vec4(0.0), vec4(0.0), txy);
-    FRAG_OUT = tagArc21(res, vec4(0.0), txy) / 255.0;
+    vec4 samePair = vec4(0.0);
+    if (dot(FLAG(res, BIT_SHALLOW) + FLAG(res, BIT_STEEP), vec4(1.0)) > 0.5)
+    {
+      nB = toYCbCr(P(0.0, -1.0)); nD = toYCbCr(P(-1.0, 0.0));
+      nF = toYCbCr(P(1.0,  0.0)); nH = toYCbCr(P( 0.0, 1.0));
+      vec4 pairSq = vec4(distSqY(nB, nD), distSqY(nB, nF), distSqY(nF, nH), distSqY(nH, nD));
+      samePair = vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))));
+    }
+    FRAG_OUT = tagArc21(res, samePair, txy) / 255.0;
     return;
   }
   vec3 pD = P(-1.0, 0.0), pE = P(0.0, 0.0), pF = P(1.0, 0.0);

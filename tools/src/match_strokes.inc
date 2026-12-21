@@ -272,9 +272,9 @@ float adjPairMinSq(vec2 a, vec4 pairSq)
 vec4 applyRule45(vec4 res, vec4 pairSq, vec4 minCornerSq, vec4 maxCornerSq)
 {
   vec4 cw45 = rIsPure21(res) * vec4(notEqual(BLEND(res), vec4(2.0)))
-            * vec4(greaterThanEqual(pairSq, vec4(mincSq)))
+            * vec4(greaterThanEqual(pairSq, vec4(SQ255(XBRZ_TIER_TONE))))
             * vec4(lessThan(maxCornerSq, vec4(SQ255(XBRZ_MATCH_EDGE))))
-            * vec4(greaterThanEqual(minCornerSq, vec4(mincSq)));
+            * vec4(greaterThanEqual(minCornerSq, vec4(SQ255(XBRZ_TIER_TONE))));
   if (dot(cw45, vec4(1.0)) <= 0.0) return res;
   vec4 cAny = cut4(res);
   vec4 sq = vec4(0.0);
@@ -343,7 +343,7 @@ vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSide
     if (nwPaintsE)
     {
       if (!ePaintsN && (dEXSq >= SQ255(XBRZ_SAME_M) || (nwIs45 && distSqY(cardColor(othOff), Xc) >= SQ255(XBRZ_SAME_M)))
-          && dot(pairSq, m) >= mincSq && dot(minCornerSq, m) >= SQ255(XBRZ_JUNC4))
+          && dot(pairSq, m) >= SQ255(XBRZ_TIER_TONE) && dot(minCornerSq, m) >= SQ255(XBRZ_JUNC4))
         ok = true;
       else if (nwIs45 && dot(pairSq, m) < SQ255(XBRZ_SAME_M) && dNXSq >= SQ255(XBRZ_SAME_M)
                && ((dEXSq < SQ255(XBRZ_SAME_M) && dNXSq > dEXSq)
@@ -365,11 +365,11 @@ vec4 downgrade21Collision(vec4 res, vec4 pairSq, vec4 minCornerSq, float minSide
       else
       {
         float dOXSq = distSqY(cardColor(othOff), Xc);
-        if (!ePaintsN && dot(pairSq, m) >= SQ255(XBRZ_JUNC4) && dNXSq >= SQ255(XBRZ_JUNC4) && dOXSq >= mincSq
+        if (!ePaintsN && dot(pairSq, m) >= SQ255(XBRZ_JUNC4) && dNXSq >= SQ255(XBRZ_JUNC4) && dOXSq >= SQ255(XBRZ_TIER_TONE)
             && withinY255(nE, cardColor(-othOff), XBRZ_SAME_M)
             && dot(cut4(cardInfo(-othOff)), vec4(1.0)) < 0.5)
           ok = true;
-        if (!ok && dot(ln21D, m) > 0.5 && dEXSq >= SQ255(XBRZ_SAME_M) && dOXSq >= mincSq)
+        if (!ok && dot(ln21D, m) > 0.5 && dEXSq >= SQ255(XBRZ_SAME_M) && dOXSq >= SQ255(XBRZ_TIER_TONE))
         {
           float wO = dot(cardInfo(othOff), oppM);
           bool hit45 = BLEND(wO) > 0.5 && FLAG(wO, BIT_LINE) > 0.5 && wO < 15.5;

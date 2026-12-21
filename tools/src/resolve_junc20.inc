@@ -73,7 +73,7 @@ Roles makeRoles(vec2 v, vec2 h, vec3 cv, vec3 ch, vec3 cvh, vec3 cvmh, vec3 chmv
 float line21SeedCode(vec3 u, vec3 uw, vec3 umw)
 {
   float dUuwSq = distSqY(u, uw);
-  if (dUuwSq < SQ255(XBRZ_MINC) && withinY255(u, umw, XBRZ_MINC) && sameColor(uw, umw)) return 2.0;
+  if (dUuwSq < SQ255(XBRZ_TONE) && withinY255(u, umw, XBRZ_TONE) && sameColor(uw, umw)) return 2.0;
   return dUuwSq < SQ255(XBRZ_SAME) ? 1.0 : 0.0;
 }
 

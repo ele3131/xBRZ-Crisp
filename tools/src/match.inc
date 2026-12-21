@@ -381,7 +381,15 @@ void main()
     gHaveCardI = false; gHaveDiagI = false; gHaveDiagC = false;
     TagXY txy = TagXY(false, vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
     res = tagArc45(res, vec4(0.0), vec4(0.0), vec4(0.0), txy);
-    FRAG_OUT = tagArc21(res, vec4(0.0), txy) / 255.0;
+    vec4 samePair = vec4(0.0);
+    if (dot(FLAG(res, BIT_SHALLOW) + FLAG(res, BIT_STEEP), vec4(1.0)) > 0.5)
+    {
+      nB = toYCbCr(P(0.0, -1.0)); nD = toYCbCr(P(-1.0, 0.0));
+      nF = toYCbCr(P(1.0,  0.0)); nH = toYCbCr(P( 0.0, 1.0));
+      vec4 pairSq = vec4(distSqY(nB, nD), distSqY(nB, nF), distSqY(nF, nH), distSqY(nH, nD));
+      samePair = vec4(lessThan(pairSq, vec4(SQ255(XBRZ_SAME_M))));
+    }
+    FRAG_OUT = tagArc21(res, samePair, txy) / 255.0;
     return;
   }
   vec3 pD = P(-1.0, 0.0), pE = P(0.0, 0.0), pF = P(1.0, 0.0);
