@@ -145,7 +145,7 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
         vec3 oA = r.x > 0 ? kf : kk, oB = (r.x > 0 ? eqGK : eqFG) ? kj : kg;
         float dOSq = distSqY(oA, oB);
         bool big3 = (dJgSq > SQ255(XBRZ_DIAG) && dFkSq >= SQ255(64.0) && dOSq >= max(SQ255(64.0), 0.25 * dFkSq))
-                 || ((r.x + r.w) == BLEND_NORMAL && min(oA.x, oB.x) < 0.20 && dOSq >= SQ255(XBRZ_DIAG) && dJgSq >= SQ255(64.0));
+                 || ((r.x + r.w) == BLEND_NORMAL && min(oA.x, oB.x) < 0.20 && dOSq >= SQ255(XBRZ_DIAG) && dJgSq >= SQ255(64.0) && dJgSq <= SQ255(XBRZ_DIAG));
         if (big3 && sDiag.y + sqrt(dOSq) > 1.15 * sDiag.x) r = ivec4(BLEND_NONE);
       }
       else if (oneFK && dFkSq > dJgSq && dJgSq >= SQ255(48.0))
@@ -153,7 +153,7 @@ ivec4 pointBlend(vec2 coord, vec3 kb, vec3 kc, vec3 ke, vec3 kf, vec3 kg, vec3 k
         vec3 oA = r.y > 0 ? kg : kj, oB = (r.y > 0 ? eqFJ : eqFG) ? kk : kf;
         float dOSq = distSqY(oA, oB);
         bool big3 = (dFkSq > SQ255(XBRZ_DIAG) && dJgSq >= SQ255(64.0) && dOSq >= max(SQ255(64.0), 0.25 * dJgSq))
-                 || ((r.y + r.z) == BLEND_NORMAL && min(oA.x, oB.x) < 0.20 && dOSq >= SQ255(XBRZ_DIAG) && dFkSq >= SQ255(64.0));
+                 || ((r.y + r.z) == BLEND_NORMAL && min(oA.x, oB.x) < 0.20 && dOSq >= SQ255(XBRZ_DIAG) && dFkSq >= SQ255(64.0) && dFkSq <= SQ255(XBRZ_DIAG));
         if (big3 && sDiag.x + sqrt(dOSq) > 1.15 * sDiag.y) r = ivec4(BLEND_NONE);
       }
     }
