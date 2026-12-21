@@ -102,7 +102,7 @@ bool IsPixEqual(vec3 pixA, vec3 pixB)
 // how much that must be (XBRZ_GUARD_EDGE or XBRZ_GUARD_EDGE_L) for the reference tolerance to apply
 bool equalOnEdge(vec3 pixA, vec3 pixB, float edge, float edgeLimit)
 {
-  return distSqY(pixA, pixB) < (XBRZ_MINC > 0.0 && edge * 255.0 >= edgeLimit ? SQ255(XBRZ_GUARD) : tolSq);
+  return distSqY(pixA, pixB) < (edge * 255.0 >= edgeLimit ? max(tolSq, SQ255(XBRZ_GUARD)) : tolSq);
 }
 
 // xBRZ's test of whether a corner (blend type own) is cut, in the corner's own frame: c2 is the diagonal
